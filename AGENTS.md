@@ -1,0 +1,37 @@
+# AGENTS.md
+
+## Status
+
+Project is **pre-implementation**. `docs/PLAN.md` is the authoritative spec (stack, architecture, module layout, roadmap phases) — read it before writing any code. There is no `src-tauri/` or `ui/` yet; `cargo create-tauri-app` (React + Vite + TS template) is the planned Fase 0 kick-off.
+
+## Fluxo de desenvolvimento (WSL2 → Windows)
+
+**Implementação acontece no WSL2; build e teste rodam no Windows nativo (PowerShell, ambiente já configurado).** Detalhes e justificativa em `docs/PLAN.md` §1.4 "WSL2 vs Windows nativo".
+
+Regras para o agente durante implementação no WSL2:
+- **NÃO rodar** `cargo build`, `cargo check`, `cargo run`, `cargo test`, `cargo tauri dev`, `cargo tauri build`, `cargo clippy`, build de installer (MSI/NSIS), nem compilar `whisper-rs` (Vulkan/CUDA). Esses comandos falham ou produzem binário Linux que não exercita nenhuma API Windows (WASAPI/WebView2/SendInput/tray/Win32 clipboard).
+- **NÃO tentar** cross-compile Linux→Windows ad-hoc; o ambiente Windows nativo já está pronto e é o caminho oficial.
+- **Pode** editar código, rodar `git`, Vite/`npm run dev` (frontend apenas, se aplicável), `cargo fmt`, `cargo doc`, verificação de sintaxe via LSP/tower-lsp.
+- **Deferir build/teste** ao passo Windows: quando uma tarefa exigir validação de compilação ou runtime, indique claramente no plano a ação a ser executada no PowerShell do Windows (ex.: `cargo tauri dev` para testar mic/tray/hotkey/SendInput/WebView2). Não simule o resultado nem marque a tarefa como concluída sem essa validação.
+- Manter o projeto no filesystem do Windows (`/mnt/c/...`), nunca dentro do filesystem do WSL2.
+
+## Critical constraints
+
+- **Windows-only app** (WASAPI, WebView2, `SendInput`, Win32 tray/hotkey/clipboard). Build and run on **Windows native**. WSL2 can edit code and run Vite/git but cannot run `cargo tauri dev`, test runtime behavior, build MSI (WiX), or build `whisper-rs` with Vulkan/CUDA. If working from WSL2, keep the repo on the Windows filesystem (`/mnt/c/...`), never inside the WSL2 filesystem. See `docs/PLAN.md` §1.4 "WSL2 vs Windows nativo".
+- **Default `whisper-rs` feature is `vulkan`** (covers AMD/Intel/NVIDIA, automatic CPU fallback). A `cuda` feature exists as opt-in for a separate NVIDIA-only build only — do not enable by default.
+- **Product name**: `WhisperSpeech`, identifier `com.whisperspeech.app`. Default language: Portuguese (`pt`). Default model: `small`.
+- `whisper-rs` upstream moved from GitHub to Codeberg (GitHub repo archived). Pin via crates.io, not a git rev to the archived repo.
+
+## Stack (decided, not negotiable)
+
+Tauri v2 + Rust backend / React+Vite+TS settings UI. Whisper in-process via `whisper-rs` 0.16 (whisper.cpp). Text injection: `enigo` SendInput for short, `arboard` + `clipboard-win` backup/restore for >~200 chars. Audio: `cpal` (WASAPI, 16k mono f32), `rubato` resample fallback. See `docs/PLAN.md` §4 for the exact `Cargo.toml` dependency set and §5 for the directory layout — follow both.
+
+## Repo configuration
+
+- `.agents/skills/gh-stack/` — stacked-PR workflow skill; use when creating chains of dependent PRs.
+- Git remote: `git@github.com:leeovictor/whisper-local-speech.git` (note: repo name differs from local directory name).
+
+## Conventions
+
+- Plan, README, and user-facing strings are in **Portuguese**; keep new docs/UI strings consistent with that unless told otherwise.
+- Source the planned module names from `docs/PLAN.md` §5/§6 (`audio.rs`, `whisper.rs`, `injection.rs`, `hotkey.rs`, `tray.rs`, `model_download.rs`, `config.rs`, `window_target.rs`, `app_state.rs`) when scaffolding.
