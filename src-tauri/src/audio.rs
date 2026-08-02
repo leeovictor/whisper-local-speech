@@ -110,7 +110,7 @@ impl RecordingSession {
                 )));
             }
             let config: StreamConfig = default_config.into();
-            let src_rate = config.sample_rate.0;
+            let src_rate = config.sample_rate;
             let src_channels = config.channels;
             let s = Arc::clone(&samples);
             let e = Arc::clone(&stream_err);
@@ -163,8 +163,7 @@ impl RecordingSession {
         let handle = self.worker.take().unwrap();
         let src_rate = handle
             .join()
-            .map_err(|_| AudioError::WorkerPanic)?
-            .map_err(|e| e)?;
+            .map_err(|_| AudioError::WorkerPanic)??;
         check_err(&self.stream_err)?;
         let raw = self
             .samples
