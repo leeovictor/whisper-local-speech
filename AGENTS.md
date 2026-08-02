@@ -2,7 +2,24 @@
 
 ## Status
 
-Project is **pre-implementation** (Fase 0 concluída: scaffold Tauri v2 criado — `src-tauri/` e `ui/` existem). `docs/PLAN.md` is the authoritative spec (stack, architecture, module layout, roadmap phases) — read it before writing any code.
+Project is **in-progress** (Fase 1 concluída: US-1 — CLI PoC). `docs/PLAN.md` is the authoritative spec (stack, architecture, module layout, roadmap phases) — read it before writing any code. O board do Trello ([WhisperSpeech](https://trello.com/b/Bq99jJqO)) reflete o estado real de cada user story; consulte-o antes de iniciar qualquer tarefa para saber o que está em Backlog, Ready, In Progress, ou Done.
+
+## Quadro Trello
+
+O board do Trello em `https://trello.com/b/Bq99jJqO/whisperspeech` é a fonte oficial de priorização do projeto. Colunas:
+
+- **Backlog** — user stories a implementar, ordenadas por prioridade (posição no topo = mais prioritária).
+- **Ready** — próxima US a pegar, já refinada.
+- **In Progress** — US sendo trabalhada no momento (mover para esta coluna ao iniciar).
+- **Validar no Windows** — código escrito, aguardando build+teste no Windows nativo.
+- **Done** — US completa, validada no Windows e mergeada na `main`.
+
+### Regras para o agente
+
+1. **Consultar o board antes de começar qualquer tarefa** para confirmar qual US está em Ready ou é a próxima no Backlog.
+2. **Mover a US para In Progress** ao iniciar a implementação (antes de codar).
+3. **Submeter stack de PRs** via `gh stack` (ver skill `.agents/skills/gh-stack/`) após cada camada.
+4. **Após validação no Windows e merge**, mover a US para Done e puxar a próxima do Backlog → Ready (ou In Progress se não houver impedimento).
 
 ## Fluxo de desenvolvimento (WSL2 → Windows)
 
