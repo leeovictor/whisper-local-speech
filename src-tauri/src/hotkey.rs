@@ -28,6 +28,24 @@ pub fn install_hotkey(app: &AppHandle) -> Result<(), HotkeyError> {
         .map_err(|e| HotkeyError::Register(e.to_string()))
 }
 
+pub fn cancel_shortcut() -> Shortcut {
+    Shortcut::new(None, Code::Escape)
+}
+
+pub fn install_cancel_hotkey(app: &AppHandle) -> Result<(), HotkeyError> {
+    app.global_shortcut()
+        .register(cancel_shortcut())
+        .map_err(|e| HotkeyError::Register(e.to_string()))
+}
+
+pub fn uninstall_cancel_hotkey(app: &AppHandle) {
+    let _ = app.global_shortcut().unregister(cancel_shortcut());
+}
+
+pub fn on_cancel_pressed(app: &AppHandle) {
+    cancel_recording(app);
+}
+
 pub fn spawn_watchdog(app: AppHandle) {
     let shortcut = default_shortcut();
     tauri::async_runtime::spawn(async move {

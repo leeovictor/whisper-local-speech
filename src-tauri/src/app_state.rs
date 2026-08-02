@@ -50,5 +50,10 @@ pub fn set_state(app: &AppHandle, new: FsmState) {
         let mut fsm = state.fsm.lock().expect("fsm mutex envenenado");
         *fsm = new;
     }
+    if new == FsmState::Recording {
+        let _ = crate::hotkey::install_cancel_hotkey(app);
+    } else {
+        crate::hotkey::uninstall_cancel_hotkey(app);
+    }
     let _ = app.emit("fsm-change", new);
 }
