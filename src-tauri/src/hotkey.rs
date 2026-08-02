@@ -132,7 +132,34 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
         }
         FsmState::Transcribing => {}
         FsmState::Error => {}
+        FsmState::Cancel => {}
     }
+}
+
+pub fn cancel_recording(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    {
+        let fsm = state.fsm.lock().expect("fsm mutex envenenado");
+        if *fsm != FsmState::Recording {
+            return;
+        }
+    }
+    {
+        let mut recording = state
+            .recording
+            .lock()
+            .expect("recording mutex envenenado");
+        if let Some(session) = recording.take() {
+            session.cancel();
+        }
+    }
+    *state.target.lock().expect("target mutex envenenado") = None;
+    set_state(app, FsmState::Cancel);
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        set_state(&app_clone, FsmState::Idle);
+    });
 }
 
 fn set_error_and_recover(app: &AppHandle) {

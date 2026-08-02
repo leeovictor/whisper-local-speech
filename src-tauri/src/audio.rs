@@ -158,6 +158,13 @@ impl RecordingSession {
         }
     }
 
+    pub fn cancel(mut self) {
+        self.stop_flag.store(true, Ordering::Release);
+        if let Some(handle) = self.worker.take() {
+            let _ = handle.join();
+        }
+    }
+
     pub fn stop(mut self) -> Result<CapturedAudio, AudioError> {
         self.stop_flag.store(true, Ordering::Release);
         let handle = self.worker.take().unwrap();

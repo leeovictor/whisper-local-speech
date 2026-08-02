@@ -38,6 +38,7 @@ impl TrayIcons {
             FsmState::Recording => self.recording.clone(),
             FsmState::Transcribing => self.transcribing.clone(),
             FsmState::Error => self.error.clone(),
+            FsmState::Cancel => self.idle.clone(),
         }
     }
 }
@@ -48,6 +49,7 @@ fn tooltip_for(state: FsmState) -> String {
         FsmState::Recording => "Gravando…".to_string(),
         FsmState::Transcribing => "Transcrevendo…".to_string(),
         FsmState::Error => "WhisperSpeech — erro".to_string(),
+        FsmState::Cancel => "WhisperSpeech — pronto".to_string(),
     }
 }
 

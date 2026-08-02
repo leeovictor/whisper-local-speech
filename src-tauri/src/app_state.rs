@@ -14,6 +14,7 @@ pub enum FsmState {
     Recording,
     Transcribing,
     Error,
+    Cancel,
 }
 
 pub const HOTKEY: &str = "Ctrl+Alt+Space";
