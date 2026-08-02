@@ -141,8 +141,14 @@ fn notify_error(app: &AppHandle, msg: &str) {
 }
 
 fn notify_done(app: &AppHandle, preview: &str) {
-    let truncated = if preview.len() > 80 {
-        format!("{}…", &preview[..80])
+    const LIMIT: usize = 80;
+    let truncated = if preview.chars().count() > LIMIT {
+        let end = preview
+            .char_indices()
+            .nth(LIMIT)
+            .map(|(i, _)| i)
+            .unwrap_or(preview.len());
+        format!("{}…", &preview[..end])
     } else {
         preview.to_string()
     };
