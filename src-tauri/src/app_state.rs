@@ -40,7 +40,7 @@ pub fn default_model_path() -> PathBuf {
     data_dir
         .join("WhisperSpeech")
         .join("models")
-        .join("ggml-base.bin")
+        .join("ggml-small.bin")
 }
 
 pub fn set_state(app: &AppHandle, new: FsmState) {

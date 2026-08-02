@@ -32,7 +32,7 @@ pub fn run() {
                 );
                 eprintln!("    Faça o download manual:");
                 eprintln!("    mkdir \"$env:LOCALAPPDATA\\WhisperSpeech\\models\" -Force");
-                eprintln!("    Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin -OutFile \"{}\"", model_path.display());
+                eprintln!("    Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin -OutFile \"{}\"", model_path.display());
                 std::process::exit(1);
             }
 
