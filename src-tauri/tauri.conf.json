@@ -16,7 +16,7 @@
         "title": "WhisperSpeech",
         "width": 480,
         "height": 560,
-        "visible": true
+        "visible": false
       }
     ],
     "security": {
