@@ -3,11 +3,11 @@ use std::time::Duration;
 use thiserror::Error;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
 use windows::Win32::Security::{
-    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, OpenProcessToken,
-    TOKEN_INFORMATION_CLASS, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenIntegrityLevel,
+    TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     keybd_event, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_MENU,
@@ -36,13 +36,13 @@ pub enum WindowTargetError {
 pub fn capture_foreground() -> Result<WindowTarget, WindowTargetError> {
     unsafe {
         let hwnd = GetForegroundWindow();
-        if hwnd.is_invalid() || hwnd.0 == 0 {
+        if hwnd.is_invalid() {
             return Err(WindowTargetError::NoForeground);
         }
         let mut pid: u32 = 0;
         let thread_id = GetWindowThreadProcessId(hwnd, Some(&mut pid));
         Ok(WindowTarget {
-            hwnd: hwnd.0,
+            hwnd: hwnd.0 as isize,
             pid,
             thread_id,
         })
@@ -52,7 +52,7 @@ pub fn capture_foreground() -> Result<WindowTarget, WindowTargetError> {
 pub fn is_currently_foreground(target: &WindowTarget) -> bool {
     unsafe {
         let current = GetForegroundWindow();
-        current.0 == target.hwnd
+        current.0 as isize == target.hwnd
     }
 }
 
@@ -61,9 +61,9 @@ pub fn restore_focus(target: &WindowTarget) -> Result<(), WindowTargetError> {
         return Ok(());
     }
     unsafe {
-        let hwnd = HWND(target.hwnd);
-        keybd_event(VK_MENU, 0, KEYBD_EVENT_FLAGS(0), 0);
-        keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0);
+        let hwnd = HWND(target.hwnd as *mut core::ffi::c_void);
+        keybd_event(VK_MENU.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
+        keybd_event(VK_MENU.0 as u8, 0, KEYEVENTF_KEYUP, 0);
         if SetForegroundWindow(hwnd).as_bool() {
             std::thread::sleep(Duration::from_millis(50));
             Ok(())
@@ -87,7 +87,7 @@ pub fn check_uipi(target: &WindowTarget) -> Result<(), WindowTargetError> {
             )
         })?;
         let target_level = get_integrity_level(target_handle);
-        CloseHandle(target_handle);
+        let _ = CloseHandle(target_handle);
         let target_level = target_level?;
         if target_level > self_level {
             return Err(WindowTargetError::Elevated);
@@ -106,23 +106,23 @@ unsafe fn get_integrity_level(handle: HANDLE) -> Result<u32, WindowTargetError> 
     let mut buf = vec![0u8; 256];
     let result = GetTokenInformation(
         token_handle,
-        TOKEN_INFORMATION_CLASS(25), // TokenIntegrityLevel
+        TokenIntegrityLevel,
         Some(buf.as_mut_ptr() as *mut _),
         256,
         &mut len,
     );
-    CloseHandle(token_handle);
+    let _ = CloseHandle(token_handle);
     result.map_err(|e| WindowTargetError::Win32(format!("GetTokenInformation: {}", e)))?;
 
     let label = &*(buf.as_ptr() as *const TOKEN_MANDATORY_LABEL);
     let sid = label.Label.Sid;
-    if sid.is_null() {
+    if sid.0.is_null() {
         return Ok(0);
     }
     let count = *GetSidSubAuthorityCount(sid);
     if count == 0 {
         return Ok(0);
     }
-    let value = *GetSidSubAuthority(sid, count - 1);
+    let value = *GetSidSubAuthority(sid, (count - 1) as u32);
     Ok(value)
 }
