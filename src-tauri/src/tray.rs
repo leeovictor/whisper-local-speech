@@ -49,7 +49,7 @@ fn tooltip_for(state: FsmState) -> String {
         FsmState::Recording => "Gravando…".to_string(),
         FsmState::Transcribing => "Transcrevendo…".to_string(),
         FsmState::Error => "WhisperSpeech — erro".to_string(),
-        FsmState::Cancel => "WhisperSpeech — pronto".to_string(),
+        FsmState::Cancel => "Gravação cancelada".to_string(),
     }
 }
 
