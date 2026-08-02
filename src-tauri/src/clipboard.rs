@@ -1,6 +1,6 @@
 use clipboard_win::formats::RawData;
-use clipboard_win::raw::{empty, EnumFormats};
-use clipboard_win::{get, set, Clipboard};
+use clipboard_win::raw::{empty, set_without_clear, EnumFormats};
+use clipboard_win::{get, Clipboard};
 use thiserror::Error;
 
 pub const DEFAULT_INJECTION_THRESHOLD: usize = 200;
@@ -51,7 +51,7 @@ pub fn restore(snapshot: &ClipboardSnapshot) -> Result<(), ClipboardError> {
     empty().map_err(|e| ClipboardError::Open(e.to_string()))?;
 
     for entry in &snapshot.entries {
-        if let Err(e) = set(RawData(entry.format), &entry.bytes) {
+        if let Err(e) = set_without_clear(entry.format, &entry.bytes) {
             tracing::warn!(
                 "clipboard: falha ao restaurar o formato {:#010x} (best-effort): {}",
                 entry.format,
