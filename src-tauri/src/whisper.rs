@@ -1,9 +1,12 @@
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use whisper_rs::{
+    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperVadContext,
+    WhisperVadContextParams, WhisperVadParams,
+};
 
 #[derive(Debug, Clone)]
 pub struct TranscriptionResult {
@@ -30,14 +33,17 @@ impl Default for WhisperOpts {
 
 pub struct WhisperEngine {
     ctx: Arc<Mutex<WhisperContext>>,
+    model_path: PathBuf,
 }
 
 impl WhisperEngine {
-    pub fn new(model_path: &Path) -> Result<Self, whisper_rs::WhisperError> {
+    pub fn new(model_path: impl AsRef<std::path::Path>) -> Result<Self, whisper_rs::WhisperError> {
+        let mp = model_path.as_ref().to_path_buf();
         let params = WhisperContextParameters::default();
-        let ctx = WhisperContext::new_with_params(model_path, params)?;
+        let ctx = WhisperContext::new_with_params(&mp, params)?;
         Ok(Self {
             ctx: Arc::new(Mutex::new(ctx)),
+            model_path: model_path.clone(),
         })
     }
 
@@ -46,6 +52,17 @@ impl WhisperEngine {
         samples: &[f32],
         opts: WhisperOpts,
     ) -> Result<TranscriptionResult, whisper_rs::WhisperError> {
+        let samples = if opts.vad {
+            let trimmed = vad_trim(&self.model_path, samples)?;
+            if trimmed.is_empty() {
+                samples.to_vec()
+            } else {
+                trimmed
+            }
+        } else {
+            samples.to_vec()
+        };
+
         let ctx = self.ctx.lock().expect("whisper context mutex envenenado");
         let mut state = ctx.create_state()?;
 
@@ -60,7 +77,7 @@ impl WhisperEngine {
         params.set_no_timestamps(true);
 
         let start = Instant::now();
-        state.full(params, samples)?;
+        state.full(params, &samples)?;
         let elapsed = start.elapsed();
 
         let n_segments = state.full_n_segments();
@@ -75,4 +92,37 @@ impl WhisperEngine {
         text = text.trim().to_string();
         Ok(TranscriptionResult { text, elapsed })
     }
+}
+
+/// Trima silêncio das pontas usando o VAD embutido do whisper.cpp.
+/// Retorna os samples das janelas de fala concatenados, ou Vec vazio se não houver fala.
+fn vad_trim(
+    model_path: &std::path::Path,
+    samples: &[f32],
+) -> Result<Vec<f32>, whisper_rs::WhisperError> {
+    let ctx_params = WhisperVadContextParams::default();
+    let mut vad_ctx = WhisperVadContext::new(&model_path.to_string_lossy(), ctx_params)?;
+
+    let vad_params = WhisperVadParams::default();
+    let segments = vad_ctx.segments_from_samples(vad_params, samples)?;
+
+    let n = segments.num_segments();
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+
+    let sr = crate::audio::TARGET_SAMPLE_RATE as f32;
+    let mut trimmed = Vec::new();
+    for idx in 0..n {
+        let start_cs = segments.get_segment_start_timestamp(idx).unwrap_or(0.0);
+        let end_cs = segments.get_segment_end_timestamp(idx).unwrap_or(0.0);
+        // centiseconds (10ms) to sample index: cs * (1000/10) / 1000 * sr = cs * sr / 100
+        let start_sample = (start_cs * sr / 100.0) as usize;
+        let end_sample = (end_cs * sr / 100.0) as usize;
+        let end_sample = end_sample.min(samples.len());
+        if start_sample < end_sample {
+            trimmed.extend_from_slice(&samples[start_sample..end_sample]);
+        }
+    }
+    Ok(trimmed)
 }
