@@ -43,7 +43,7 @@ impl WhisperEngine {
         let ctx = WhisperContext::new_with_params(&mp, params)?;
         Ok(Self {
             ctx: Arc::new(Mutex::new(ctx)),
-            model_path: model_path.clone(),
+            model_path: mp,
         })
     }
 
@@ -96,12 +96,41 @@ impl WhisperEngine {
 
 /// Trima silêncio das pontas usando o VAD embutido do whisper.cpp.
 /// Retorna os samples das janelas de fala concatenados, ou Vec vazio se não houver fala.
+///
+/// O VAD usa um modelo próprio (Silero VAD), separado do modelo de transcrição.
 fn vad_trim(
-    model_path: &std::path::Path,
+    _model_path: &std::path::Path,
     samples: &[f32],
 ) -> Result<Vec<f32>, whisper_rs::WhisperError> {
+    const VAD_MODEL: &str = "ggml-silero-vad.bin";
+    // Nome do arquivo no repositório HF ggml-org/whisper-vad (versão Silero 6.2).
+    const VAD_MODEL_FILE: &str = "ggml-silero-v6.2.0.bin";
+
+    let vad_model_path = if let Ok(p) = std::env::var("WHISPER_VAD_MODEL_PATH") {
+        std::path::PathBuf::from(p)
+    } else {
+        let data_dir = dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
+        data_dir
+            .join("WhisperSpeech")
+            .join("models")
+            .join(VAD_MODEL)
+    };
+
+    if !vad_model_path.exists() {
+        eprintln!("[!] Modelo VAD não encontrado em: {}", vad_model_path.display());
+        eprintln!("    Faça o download manual:");
+        eprintln!("    mkdir \"$env:LOCALAPPDATA\\WhisperSpeech\\models\" -Force");
+        eprintln!(
+            "    Invoke-WebRequest \"https://huggingface.co/ggml-org/whisper-vad/resolve/main/{}\" -OutFile \"{}\"",
+            VAD_MODEL_FILE,
+            vad_model_path.display()
+        );
+        return Err(whisper_rs::WhisperError::InitError);
+    }
+
     let ctx_params = WhisperVadContextParams::default();
-    let mut vad_ctx = WhisperVadContext::new(&model_path.to_string_lossy(), ctx_params)?;
+    let mut vad_ctx =
+        WhisperVadContext::new(&vad_model_path.to_string_lossy(), ctx_params)?;
 
     let vad_params = WhisperVadParams::default();
     let segments = vad_ctx.segments_from_samples(vad_params, samples)?;
