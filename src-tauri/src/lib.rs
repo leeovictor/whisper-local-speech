@@ -2,6 +2,7 @@ pub mod app_state;
 pub mod audio;
 pub mod hotkey;
 pub mod injection;
+pub mod tray;
 pub mod whisper;
 pub mod window_target;
 
@@ -44,6 +45,8 @@ pub fn run() {
                 recording: std::sync::Arc::new(std::sync::Mutex::new(None)),
                 target: std::sync::Arc::new(std::sync::Mutex::new(None)),
             });
+
+            tray::build(app.handle())?;
 
             match hotkey::install_hotkey(app.handle()) {
                 Ok(_) => {}
