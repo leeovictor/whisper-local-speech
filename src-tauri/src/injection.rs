@@ -21,10 +21,10 @@ const BATCH_SLEEP_MS: u64 = 2;
 pub fn inject(text: &str, target: &WindowTarget) -> Result<(), InjectionError> {
     match window_target::check_uipi(target) {
         Err(WindowTargetError::Elevated) => return Err(InjectionError::Uipi),
-        Err(WindowTargetError::Win32(e)) => {
-            if e.contains("possível processo elevado") {
-                return Err(InjectionError::Uipi);
-            }
+        Err(WindowTargetError::Win32(e))
+            if e.contains("possível processo elevado") =>
+        {
+            return Err(InjectionError::Uipi);
         }
         _ => {}
     }
