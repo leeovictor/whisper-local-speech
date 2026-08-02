@@ -39,7 +39,7 @@ whisper-rs = "0.16"
 # Injeção de texto
 enigo = "0.6"
 arboard = "3.6"
-clipboard-win = "5.4"
+clipboard-win = { version = "5.4", features = ["std"] }
 windows = { version = "0.61", features = [
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
@@ -60,6 +60,9 @@ tracing-subscriber = "0.3"
 reqwest = { version = "0.12", features = ["blocking", "stream"] }
 tokio = { version = "1", features = ["full"] }
 sha2 = "0.10"
+
+[dev-dependencies]
+hound = "3.5"
 
 [features]
 default = ["vulkan"]

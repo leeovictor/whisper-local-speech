@@ -1,5 +1,6 @@
 pub mod app_state;
 pub mod audio;
+pub mod clipboard;
 pub mod hotkey;
 pub mod injection;
 pub mod tray;
@@ -12,6 +13,7 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    tracing_subscriber::fmt::init();
     tauri::Builder::default()
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()

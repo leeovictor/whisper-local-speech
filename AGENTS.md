@@ -47,6 +47,63 @@ npm run tauri dev          # build Rust + vite dev + abre o app (vite em http://
 - Para validar só o backend sem abrir o app: `cargo build` em `src-tauri/` com o mesmo `CARGO_TARGET_DIR`.
 - Validar manualmente no app: mic (WASAPI), hotkey, tray, injeção de texto (SendInput/clipboard), WebView2.
 
+## Testes unitários e de integração (Windows nativo)
+
+```powershell
+$env:CARGO_TARGET_DIR = "C:\Users\leona\wt"
+
+# Testes puros (Camada A — sem modelo)
+cargo test --lib whisper::tests
+# OU direto no diretório src-tauri:
+Set-Location src-tauri; cargo test --lib whisper::tests
+
+# Testes com modelo real (Camada B — requer fixtures)
+# whisper.cpp nao tolera multiplos WhisperContext no mesmo processo → shared_engine (OnceLock)
+cargo test --test whisper_integration -- --ignored --nocapture
+```
+
+### Fixtures para Camada B (whisper_integration)
+
+Definir env vars antes de rodar os testes de integração:
+
+```powershell
+$env:WHISPER_TEST_MODEL    = "$env:LOCALAPPDATA\WhisperSpeech\models\ggml-tiny.bin"
+$env:WHISPER_TEST_VAD_MODEL = "$env:LOCALAPPDATA\WhisperSpeech\models\ggml-silero-vad.bin"
+$env:WHISPER_TEST_WAV_SHORT = "C:\Users\leona\wt\fixtures\pt_short.wav"
+$env:WHISPER_TEST_WAV_LONG  = "C:\Users\leona\wt\fixtures\pt_long.wav"
+```
+
+Download do modelo tiny (se ainda não baixado):
+```powershell
+mkdir "$env:LOCALAPPDATA\WhisperSpeech\models" -Force
+Invoke-WebRequest "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin" -OutFile "$env:LOCALAPPDATA\WhisperSpeech\models\ggml-tiny.bin"
+Invoke-WebRequest "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin" -OutFile "$env:LOCALAPPDATA\WhisperSpeech\models\ggml-silero-vad.bin"
+```
+
+WAVs de fixture (16kHz mono f32) — gravar manualmente ou baixar de domínio público (ex: Common Voice pt).
+NÃO commitar WAVs no repo (são binários grandes).
+
+Geração via TTS nativo do Windows (SAPI):
+```powershell
+New-Item -ItemType Directory -Path "C:\Users\leona\wt\fixtures" -Force
+Add-Type -AssemblyName System.Speech
+$format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+
+$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$synth.SelectVoice("Microsoft Maria Desktop")
+$synth.SetOutputToWaveFile("C:\Users\leona\wt\fixtures\pt_short.wav", $format)
+$synth.Speak("Ola, bom dia. Este e um teste curto de transcricao de voz.")
+$synth.Dispose()
+
+$longText = "Este e um teste de transcricao longa para o modulo Whisper. O objetivo deste teste e verificar se o sistema consegue transcrever corretamente um audio de maior duracao, com varias frases encadeadas. A qualidade da transcricao depende do modelo utilizado e das condicoes do audio. Em ambientes controlados, o Whisper apresenta excelente desempenho para reconhecimento de fala em portugues brasileiro. Estamos validando agora se o texto transcrito tem tamanho suficiente para ultrapassar o limite de duzentos caracteres, o que acionaria o caminho de injecao via clipboard em vez de digitacao caractere por caractere. Esta e uma funcionalidade importante para garantir que textos muito longos nao travem o sistema durante a injecao."
+
+$synth2 = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$synth2.SelectVoice("Microsoft Maria Desktop")
+$synth2.SetOutputToWaveFile("C:\Users\leona\wt\fixtures\pt_long.wav", $format)
+$synth2.Speak($longText)
+$synth2.Dispose()
+```
+
 ## Critical constraints
 
 - **Windows-only app** (WASAPI, WebView2, `SendInput`, Win32 tray/hotkey/clipboard). Build and run on **Windows native**. WSL2 can edit code and run Vite/git but cannot run `cargo tauri dev`, test runtime behavior, build MSI (WiX), or build `whisper-rs` with Vulkan/CUDA. If working from WSL2, keep the repo on the Windows filesystem (`/mnt/c/...`), never inside the WSL2 filesystem. See `docs/PLAN.md` §1.4 "WSL2 vs Windows nativo".
