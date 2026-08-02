@@ -2,7 +2,7 @@
 
 ## Status
 
-Project is **pre-implementation**. `docs/PLAN.md` is the authoritative spec (stack, architecture, module layout, roadmap phases) — read it before writing any code. There is no `src-tauri/` or `ui/` yet; `cargo create-tauri-app` (React + Vite + TS template) is the planned Fase 0 kick-off.
+Project is **pre-implementation** (Fase 0 concluída: scaffold Tauri v2 criado — `src-tauri/` e `ui/` existem). `docs/PLAN.md` is the authoritative spec (stack, architecture, module layout, roadmap phases) — read it before writing any code.
 
 ## Fluxo de desenvolvimento (WSL2 → Windows)
 
@@ -14,6 +14,21 @@ Regras para o agente durante implementação no WSL2:
 - **Pode** editar código, rodar `git`, Vite/`npm run dev` (frontend apenas, se aplicável), `cargo fmt`, `cargo doc`, verificação de sintaxe via LSP/tower-lsp.
 - **Deferir build/teste** ao passo Windows: quando uma tarefa exigir validação de compilação ou runtime, indique claramente no plano a ação a ser executada no PowerShell do Windows (ex.: `cargo tauri dev` para testar mic/tray/hotkey/SendInput/WebView2). Não simule o resultado nem marque a tarefa como concluída sem essa validação.
 - Manter o projeto no filesystem do Windows (`/mnt/c/...`), nunca dentro do filesystem do WSL2.
+
+## Build e teste no Windows nativo (PowerShell)
+
+Pré-requisito obrigatório — **curto-circuito do MAX_PATH (MSBuild FileTracker)**:
+- O build do `whisper-rs-sys` (vulkan) gera um sub-build CMake aninhado (`vulkan-shaders-gen`, ExternalProject do ggml) cujos caminhos de tracking ultrapassam 260 chars partindo de `C:\Users\leona\Projects\whisper-speech\src-tauri\target\...`. O MSBuild FileTracker falha com `FileTracker: error FTK1011: could not create the new file tracking log file` (e o CMake reporta de forma enganosa `No CMAKE_C_COMPILER could be found`). `LongPathsEnabled=1` no registro **não** resolve — FileTracker do MSBuild ignora long paths.
+- **Fix**: definir `CARGO_TARGET_DIR` para um caminho curto (ex.: `C:\Users\leona\wt`) em todo comando de build/run. Sem isso, `npm run tauri dev` e `cargo build` sempre falham no passo do whisper-rs.
+
+Comandos (rodar na raiz do repositório, **não** em `ui/` — de `ui/` o CLI falha com "Couldn't recognize the current folder as a Tauri project"):
+```powershell
+$env:CARGO_TARGET_DIR = "C:\Users\leona\wt"
+npm run tauri dev          # build Rust + vite dev + abre o app (vite em http://localhost:1420)
+```
+- Primeiro build demora ~4-5 min (compila whisper.cpp com Vulkan via MSBuild); rebuilds incrementais ~10-20 s.
+- Para validar só o backend sem abrir o app: `cargo build` em `src-tauri/` com o mesmo `CARGO_TARGET_DIR`.
+- Validar manualmente no app: mic (WASAPI), hotkey, tray, injeção de texto (SendInput/clipboard), WebView2.
 
 ## Critical constraints
 

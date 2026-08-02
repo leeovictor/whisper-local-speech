@@ -1,0 +1,10 @@
+{
+  "name": "whisper-speech",
+  "private": true,
+  "workspaces": ["ui"],
+  "scripts": {
+    "dev": "npm run dev -w ui",
+    "build": "npm run build -w ui",
+    "tauri": "tauri"
+  }
+}
