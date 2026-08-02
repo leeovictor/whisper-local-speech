@@ -61,3 +61,35 @@ pub fn restore(snapshot: &ClipboardSnapshot) -> Result<(), ClipboardError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn threshold_default_is_200() {
+        assert_eq!(DEFAULT_INJECTION_THRESHOLD, 200);
+    }
+
+    #[test]
+    fn snapshot_default_has_empty_entries() {
+        let snap = ClipboardSnapshot::default();
+        assert!(snap.entries.is_empty());
+    }
+
+    #[test]
+    fn clipboard_entry_fields() {
+        let entry = ClipboardEntry {
+            format: 13,
+            bytes: vec![104, 101, 108, 108, 111],
+        };
+        assert_eq!(entry.format, 13);
+        assert_eq!(entry.bytes, b"hello".to_vec());
+    }
+
+    #[test]
+    fn clipboard_error_display() {
+        let err = ClipboardError::Open("teste".into());
+        assert!(err.to_string().contains("teste"));
+    }
+}
