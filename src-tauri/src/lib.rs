@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod injection;
 pub mod whisper;
 pub mod window_target;
 
