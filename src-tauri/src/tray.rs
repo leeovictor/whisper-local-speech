@@ -1,9 +1,10 @@
 use tauri::image::Image;
+use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Listener, Manager};
 use tracing::debug;
 
-use crate::app_state::FsmState;
+use crate::app_state::{AppState, FsmState};
 
 const IDLE_BYTES: &[u8] = include_bytes!("../icons/icon-idle.ico");
 const RECORDING_BYTES: &[u8] = include_bytes!("../icons/icon-recording.ico");
@@ -53,11 +54,24 @@ fn tooltip_for(state: FsmState) -> String {
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let icons = TrayIcons::load();
 
+    let pause = MenuItemBuilder::with_id("pause", "Pause hotkey").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "Sair").build(app)?;
+    let menu = MenuBuilder::new(app)
+        .items(&[&pause, &quit])
+        .build()?;
+
     {
         let app_clone = app.clone();
+        let pause_item = pause.clone();
         TrayIconBuilder::with_id("main")
             .icon(icons.for_state(FsmState::Idle))
             .tooltip("WhisperSpeech — pronto")
+            .menu(&menu)
+            .on_menu_event(move |app, event| match event.id().as_ref() {
+                "pause" => toggle_pause(app, &pause_item),
+                "quit" => app.exit(0),
+                _ => {}
+            })
             .on_tray_icon_event(move |_tray, event| {
                 if matches!(event, TrayIconEvent::DoubleClick { .. }) {
                     toggle_settings_window(&app_clone);
@@ -110,5 +124,19 @@ fn toggle_settings_window(app: &AppHandle) {
     } else {
         let _ = win.show();
         let _ = win.set_focus();
+    }
+}
+
+fn toggle_pause(app: &AppHandle, pause_item: &tauri::menu::MenuItem<tauri::Wry>) {
+    use std::sync::atomic::Ordering;
+    let state = app.state::<AppState>();
+    let now_paused = !state.paused.fetch_xor(true, Ordering::SeqCst);
+    let label = if now_paused {
+        "Resume hotkey"
+    } else {
+        "Pause hotkey"
+    };
+    if let Err(e) = pause_item.set_text(label) {
+        debug!("falha ao atualizar label do menu: {}", e);
     }
 }

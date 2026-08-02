@@ -6,6 +6,8 @@ pub mod tray;
 pub mod whisper;
 pub mod window_target;
 
+use std::sync::atomic::AtomicBool;
+
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -44,6 +46,7 @@ pub fn run() {
                 whisper: std::sync::Arc::new(engine),
                 recording: std::sync::Arc::new(std::sync::Mutex::new(None)),
                 target: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                paused: AtomicBool::new(false),
             });
 
             tray::build(app.handle())?;

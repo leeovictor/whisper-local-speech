@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Emitter, Manager};
@@ -22,6 +23,13 @@ pub struct AppState {
     pub whisper: Arc<WhisperEngine>,
     pub recording: Arc<Mutex<Option<RecordingSession>>>,
     pub target: Arc<Mutex<Option<WindowTarget>>>,
+    pub paused: AtomicBool,
+}
+
+impl AppState {
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
 }
 
 pub fn default_model_path() -> PathBuf {

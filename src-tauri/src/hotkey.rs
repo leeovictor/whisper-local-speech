@@ -46,6 +46,9 @@ pub fn spawn_watchdog(app: AppHandle) {
 
 pub fn on_hotkey_pressed(app: &AppHandle) {
     let state = app.state::<AppState>();
+    if state.is_paused() {
+        return;
+    }
     let current = *state.fsm.lock().expect("fsm mutex envenenado");
 
     match current {
