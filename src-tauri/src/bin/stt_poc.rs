@@ -47,7 +47,7 @@ fn main() -> anyhow::Result<()> {
         std::env::var("WHISPER_DURATION")
             .ok()
             .and_then(|s| s.parse().ok())
-            .unwrap_or(5),
+            .unwrap_or(15),
     );
     let duration_display = duration.as_secs();
 
