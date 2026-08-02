@@ -7,6 +7,7 @@ use thiserror::Error;
 
 use crate::app_state::{set_state, AppState, FsmState};
 use crate::audio::RecordingSession;
+use crate::clipboard;
 use crate::injection;
 use crate::whisper::WhisperOpts;
 use crate::window_target;
@@ -124,8 +125,12 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
                         .transcribe(&audio.samples, WhisperOpts::default())
                         .map_err(|e| format!("whisper: {}", e))?;
 
-                    injection::inject(&result.text, &target)
-                        .map_err(|e| {
+                    injection::inject(
+                        &result.text,
+                        &target,
+                        clipboard::DEFAULT_INJECTION_THRESHOLD,
+                    )
+                    .map_err(|e| {
                             if matches!(e, injection::InjectionError::Uipi) {
                                 "UIPI: janela alvo elevada".to_string()
                             } else {
