@@ -1,12 +1,6 @@
-//! Captura de áudio via cpal (WASAPI no Windows).
-//!
-//! Produz samples 16 kHz mono f32 prontos para o whisper.cpp. Se o dispositivo
-//! default não suportar 16k/mono nativo, captura no config default e resampleia
-//! com `rubato` (FftFixedIn), fazendo downmix de canais adicionais por média.
-//!
-//! Módulo reutilizado pelas próximas USs (hotkey/injeção só orquestram isto).
-
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -14,17 +8,12 @@ use cpal::{BufferSize, SampleFormat, StreamConfig};
 use rubato::{FftFixedIn, Resampler};
 use thiserror::Error;
 
-/// Sample rate alvo exigido pelo whisper.cpp (16 kHz).
 pub const TARGET_SAMPLE_RATE: u32 = 16_000;
-/// Canais alvo (mono).
 pub const TARGET_CHANNELS: u16 = 1;
 
-/// Áudio capturado normalizado para 16 kHz mono f32.
 #[derive(Debug, Clone)]
 pub struct CapturedAudio {
-    /// Samples intercalados (mono, então 1 valor por frame). Prontos para `WhisperState::full`.
     pub samples: Vec<f32>,
-    /// Sempre `16_000`.
     pub sample_rate: u32,
 }
 
@@ -38,118 +27,154 @@ pub enum AudioError {
     UnsupportedConfig(String),
     #[error("falha no resample: {0}")]
     Resample(String),
+    #[error("worker thread panicked")]
+    WorkerPanic,
 }
 
-/// Grava `duration` segundos do dispositivo de entrada default e retorna
-/// samples 16 kHz mono f32. Bloqueia a thread chamadora (mantém o
-/// `cpal::Stream` vivo no mesmo thread — compatível com WASAPI).
-pub fn record_for(duration: Duration) -> Result<CapturedAudio, AudioError> {
-    let host = cpal::default_host();
-    let device = host
-        .default_input_device()
-        .ok_or(AudioError::NoInputDevice)?;
+pub struct RecordingSession {
+    samples: Arc<Mutex<Vec<f32>>>,
+    stop_flag: Arc<AtomicBool>,
+    stream_err: Arc<Mutex<Option<String>>>,
+    worker: Option<JoinHandle<Result<u32, AudioError>>>,
+}
 
-    // Buffer compartilhado com o callback (samples raw no formato do device).
-    let raw_samples: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
-    // Sinalização de erro de stream (ex.: device desconectado mid-record).
-    let stream_err: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+impl RecordingSession {
+    pub fn start() -> Result<Self, AudioError> {
+        let host = cpal::default_host();
+        let device = host
+            .default_input_device()
+            .ok_or(AudioError::NoInputDevice)?;
 
-    // Procura config suportada em 16k/mono/f32 nativo.
-    let native_target = device
-        .supported_input_configs()
-        .map_err(|e| AudioError::UnsupportedConfig(e.to_string()))?
-        .find(|c| {
-            c.channels() == TARGET_CHANNELS
-                && c.min_sample_rate() <= TARGET_SAMPLE_RATE
-                && c.max_sample_rate() >= TARGET_SAMPLE_RATE
-                && c.sample_format() == SampleFormat::F32
-        });
+        let samples: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stream_err: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
 
-    if let Some(cfg_range) = native_target {
-        // ===== Caminho nativo 16k mono f32 (sem resample) =====
-        let config = StreamConfig {
-            channels: TARGET_CHANNELS,
-            sample_rate: TARGET_SAMPLE_RATE,
-            buffer_size: BufferSize::Default,
-        };
-        let _ = cfg_range; // faixa válida; usamos config fixo
-        let samples_cb = Arc::clone(&raw_samples);
-        let err_cb = Arc::clone(&stream_err);
-        let stream = device
-            .build_input_stream(
-                config,
-                move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                    let mut buf = samples_cb.lock().expect("buffer mutex envenenado");
-                    buf.extend_from_slice(data);
-                },
-                move |err| {
-                    let mut e = err_cb.lock().expect("err mutex envenenado");
-                    *e = Some(err.to_string());
-                },
-                None,
-            )
-            .map_err(|e| AudioError::Stream(e.to_string()))?;
-        stream
-            .play()
-            .map_err(|e| AudioError::Stream(e.to_string()))?;
-        std::thread::sleep(duration);
-        drop(stream);
+        let native_target = device
+            .supported_input_configs()
+            .map_err(|e| AudioError::UnsupportedConfig(e.to_string()))?
+            .find(|c| {
+                c.channels() == TARGET_CHANNELS
+                    && c.min_sample_rate() <= TARGET_SAMPLE_RATE
+                    && c.max_sample_rate() >= TARGET_SAMPLE_RATE
+                    && c.sample_format() == SampleFormat::F32
+            });
 
-        check_err(&stream_err)?;
-        let samples = raw_samples.lock().expect("buffer mutex envenenado").clone();
-        Ok(CapturedAudio {
-            samples,
-            sample_rate: TARGET_SAMPLE_RATE,
-        })
-    } else {
-        // ===== Caminho com resample (device não suporta 16k/mono nativo) =====
-        let default_config = device
-            .default_input_config()
-            .map_err(|e| AudioError::UnsupportedConfig(e.to_string()))?;
-        if default_config.sample_format() != SampleFormat::F32 {
-            return Err(AudioError::UnsupportedConfig(format!(
-                "apenas f32 suportado neste PoC, device reportou {:?}",
-                default_config.sample_format()
-            )));
+        if let Some(_cfg_range) = native_target {
+            let config = StreamConfig {
+                channels: TARGET_CHANNELS,
+                sample_rate: TARGET_SAMPLE_RATE,
+                buffer_size: BufferSize::Default,
+            };
+            let s = Arc::clone(&samples);
+            let e = Arc::clone(&stream_err);
+            let stream = device
+                .build_input_stream(
+                    config,
+                    move |data: &[f32], _: &cpal::InputCallbackInfo| {
+                        let mut buf = s.lock().expect("samples mutex envenenado");
+                        buf.extend_from_slice(data);
+                    },
+                    move |err| {
+                        *e.lock().expect("err mutex envenenado") = Some(err.to_string());
+                    },
+                    None,
+                )
+                .map_err(|e| AudioError::Stream(e.to_string()))?;
+            stream
+                .play()
+                .map_err(|e| AudioError::Stream(e.to_string()))?;
+
+            let stop = Arc::clone(&stop_flag);
+            let worker = thread::spawn(move || {
+                while !stop.load(Ordering::Acquire) {
+                    thread::sleep(Duration::from_millis(100));
+                }
+                drop(stream);
+                Ok(TARGET_SAMPLE_RATE)
+            });
+
+            Ok(Self {
+                samples,
+                stop_flag,
+                stream_err,
+                worker: Some(worker),
+            })
+        } else {
+            let default_config = device
+                .default_input_config()
+                .map_err(|e| AudioError::UnsupportedConfig(e.to_string()))?;
+            if default_config.sample_format() != SampleFormat::F32 {
+                return Err(AudioError::UnsupportedConfig(format!(
+                    "apenas f32 suportado neste PoC, device reportou {:?}",
+                    default_config.sample_format()
+                )));
+            }
+            let config: StreamConfig = default_config.into();
+            let src_rate = config.sample_rate;
+            let src_channels = config.channels;
+            let s = Arc::clone(&samples);
+            let e = Arc::clone(&stream_err);
+            let ch = src_channels;
+            let stream = device
+                .build_input_stream(
+                    config,
+                    move |data: &[f32], _: &cpal::InputCallbackInfo| {
+                        let mono: Vec<f32> = if ch == 1 {
+                            data.to_vec()
+                        } else {
+                            data.chunks_exact(ch as usize)
+                                .map(|frame| frame.iter().sum::<f32>() / ch as f32)
+                                .collect()
+                        };
+                        s.lock()
+                            .expect("samples mutex envenenado")
+                            .extend(mono);
+                    },
+                    move |err| {
+                        *e.lock().expect("err mutex envenenado") = Some(err.to_string());
+                    },
+                    None,
+                )
+                .map_err(|e| AudioError::Stream(e.to_string()))?;
+            stream
+                .play()
+                .map_err(|e| AudioError::Stream(e.to_string()))?;
+
+            let stop = Arc::clone(&stop_flag);
+            let worker = thread::spawn(move || {
+                while !stop.load(Ordering::Acquire) {
+                    thread::sleep(Duration::from_millis(100));
+                }
+                drop(stream);
+                Ok(src_rate)
+            });
+
+            Ok(Self {
+                samples,
+                stop_flag,
+                stream_err,
+                worker: Some(worker),
+            })
         }
-        let config: StreamConfig = default_config.into();
-        let src_rate = config.sample_rate;
-        let src_channels = config.channels;
+    }
 
-        let samples_cb = Arc::clone(&raw_samples);
-        let err_cb = Arc::clone(&stream_err);
-        let ch = src_channels;
-        let stream = device
-            .build_input_stream(
-                config,
-                move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                    // Downmix para mono por média. Para ch==1 é só copiar.
-                    let mono: Vec<f32> = if ch == 1 {
-                        data.to_vec()
-                    } else {
-                        data.chunks_exact(ch as usize)
-                            .map(|frame| frame.iter().sum::<f32>() / ch as f32)
-                            .collect()
-                    };
-                    let mut buf = samples_cb.lock().expect("buffer mutex envenenado");
-                    buf.extend(mono);
-                },
-                move |err| {
-                    let mut e = err_cb.lock().expect("err mutex envenenado");
-                    *e = Some(err.to_string());
-                },
-                None,
-            )
-            .map_err(|e| AudioError::Stream(e.to_string()))?;
-        stream
-            .play()
-            .map_err(|e| AudioError::Stream(e.to_string()))?;
-        std::thread::sleep(duration);
-        drop(stream);
-
-        check_err(&stream_err)?;
-        let raw = raw_samples.lock().expect("buffer mutex envenenado").clone();
-        let samples = resample_to_16k_mono(&raw, src_rate)?;
+    pub fn stop(mut self) -> Result<CapturedAudio, AudioError> {
+        self.stop_flag.store(true, Ordering::Release);
+        let handle = self.worker.take().unwrap();
+        let src_rate = handle
+            .join()
+            .map_err(|_| AudioError::WorkerPanic)??;
+        check_err(&self.stream_err)?;
+        let raw = self
+            .samples
+            .lock()
+            .expect("samples mutex envenenado")
+            .clone();
+        let samples = if src_rate != TARGET_SAMPLE_RATE {
+            resample_to_16k_mono(&raw, src_rate)?
+        } else {
+            raw
+        };
         Ok(CapturedAudio {
             samples,
             sample_rate: TARGET_SAMPLE_RATE,
@@ -157,16 +182,32 @@ pub fn record_for(duration: Duration) -> Result<CapturedAudio, AudioError> {
     }
 }
 
+impl Drop for RecordingSession {
+    fn drop(&mut self) {
+        if let Some(handle) = self.worker.take() {
+            self.stop_flag.store(true, Ordering::Release);
+            let _ = handle.join();
+        }
+    }
+}
+
+pub fn record_for(duration: Duration) -> Result<CapturedAudio, AudioError> {
+    let session = RecordingSession::start()?;
+    std::thread::sleep(duration);
+    session.stop()
+}
+
 fn check_err(stream_err: &Arc<Mutex<Option<String>>>) -> Result<(), AudioError> {
-    if let Some(msg) = stream_err.lock().expect("err mutex envenenado").take() {
+    if let Some(msg) = stream_err
+        .lock()
+        .expect("err mutex envenenado")
+        .take()
+    {
         return Err(AudioError::Stream(msg));
     }
     Ok(())
 }
 
-/// Resampleia `samples` (mono) de `src_rate` para 16 kHz via `rubato::FftFixedIn`.
-/// Processa em chunks do tamanho configurado e drena o restante com
-/// `process_partial` para não perder samples do final.
 fn resample_to_16k_mono(samples: &[f32], src_rate: u32) -> Result<Vec<f32>, AudioError> {
     if src_rate == TARGET_SAMPLE_RATE {
         return Ok(samples.to_vec());
@@ -178,8 +219,6 @@ fn resample_to_16k_mono(samples: &[f32], src_rate: u32) -> Result<Vec<f32>, Audi
         return Ok(Vec::new());
     }
 
-    // Chunk size em frames de entrada. 1024 é punho razoável entre latência e
-    // overhead de FFT. `sub_chunks=1` para processamento direto.
     let chunk_size = 1024usize;
     let mut resampler = FftFixedIn::<f64>::new(
         src_rate as usize,
@@ -190,7 +229,6 @@ fn resample_to_16k_mono(samples: &[f32], src_rate: u32) -> Result<Vec<f32>, Audi
     )
     .map_err(|e| AudioError::Resample(e.to_string()))?;
 
-    // rubato trabalha com f64 por.channel. Como já estamos em mono, só 1 channel.
     let mut out: Vec<f64> = Vec::new();
     let total = samples.len();
     let mut pos = 0usize;
@@ -208,9 +246,6 @@ fn resample_to_16k_mono(samples: &[f32], src_rate: u32) -> Result<Vec<f32>, Audi
         }
         pos += chunk_size;
     }
-    // Processa o restante (menos de um chunk) com process_partial, que
-    // padroniza a entrada com zeros internamente. O delay do FFT (~10ms)
-    // fica fora da saída — irrelevante para STT.
     if pos < total {
         let rest: Vec<f64> = samples[pos..].iter().map(|&s| s as f64).collect();
         let waves_in: Vec<Vec<f64>> = vec![rest];
