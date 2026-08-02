@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{BufferSize, SampleFormat, SampleRate, StreamConfig};
+use cpal::{BufferSize, SampleFormat, StreamConfig};
 use rubato::{FftFixedIn, Resampler};
 use thiserror::Error;
 
@@ -60,8 +60,8 @@ pub fn record_for(duration: Duration) -> Result<CapturedAudio, AudioError> {
         .map_err(|e| AudioError::UnsupportedConfig(e.to_string()))?
         .find(|c| {
             c.channels() == TARGET_CHANNELS
-                && c.min_sample_rate().0 <= TARGET_SAMPLE_RATE
-                && c.max_sample_rate().0 >= TARGET_SAMPLE_RATE
+                && c.min_sample_rate() <= TARGET_SAMPLE_RATE
+                && c.max_sample_rate() >= TARGET_SAMPLE_RATE
                 && c.sample_format() == SampleFormat::F32
         });
 
@@ -69,7 +69,7 @@ pub fn record_for(duration: Duration) -> Result<CapturedAudio, AudioError> {
         // ===== Caminho nativo 16k mono f32 (sem resample) =====
         let config = StreamConfig {
             channels: TARGET_CHANNELS,
-            sample_rate: SampleRate(TARGET_SAMPLE_RATE),
+            sample_rate: TARGET_SAMPLE_RATE,
             buffer_size: BufferSize::Default,
         };
         let _ = cfg_range; // faixa válida; usamos config fixo
@@ -113,7 +113,7 @@ pub fn record_for(duration: Duration) -> Result<CapturedAudio, AudioError> {
             )));
         }
         let config: StreamConfig = default_config.into();
-        let src_rate = config.sample_rate.0;
+        let src_rate = config.sample_rate;
         let src_channels = config.channels;
 
         let samples_cb = Arc::clone(&raw_samples);
@@ -208,29 +208,15 @@ fn resample_to_16k_mono(samples: &[f32], src_rate: u32) -> Result<Vec<f32>, Audi
         }
         pos += chunk_size;
     }
-    // Drena o restante (menos de um chunk) com process_partial.
+    // Processa o restante (menos de um chunk) com process_partial, que
+    // padroniza a entrada com zeros internamente. O delay do FFT (~10ms)
+    // fica fora da saída — irrelevante para STT.
     if pos < total {
         let rest: Vec<f64> = samples[pos..].iter().map(|&s| s as f64).collect();
         let waves_in: Vec<Vec<f64>> = vec![rest];
         let waves_out = resampler
             .process_partial(Some(&waves_in), None)
             .map_err(|e| AudioError::Resample(e.to_string()))?;
-        for ch_out in waves_out {
-            out.extend(ch_out);
-        }
-    }
-    // Drena frames retidos no delay line do resampler (sem input novo).
-    loop {
-        let remaining = resampler.output_frames_next();
-        if remaining == 0 {
-            break;
-        }
-        let waves_out = resampler
-            .process_partial(None::<&[Vec<f64>]>, None)
-            .map_err(|e| AudioError::Resample(format!("dreno final: {e}")))?;
-        if waves_out.is_empty() || waves_out[0].is_empty() {
-            break;
-        }
         for ch_out in waves_out {
             out.extend(ch_out);
         }
