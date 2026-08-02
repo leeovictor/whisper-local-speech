@@ -2,8 +2,11 @@ pub mod app_state;
 pub mod audio;
 pub mod hotkey;
 pub mod injection;
+pub mod tray;
 pub mod whisper;
 pub mod window_target;
+
+use std::sync::atomic::AtomicBool;
 
 use tauri::Manager;
 
@@ -29,7 +32,7 @@ pub fn run() {
                 );
                 eprintln!("    Faça o download manual:");
                 eprintln!("    mkdir \"$env:LOCALAPPDATA\\WhisperSpeech\\models\" -Force");
-                eprintln!("    Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin -OutFile \"{}\"", model_path.display());
+                eprintln!("    Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin -OutFile \"{}\"", model_path.display());
                 std::process::exit(1);
             }
 
@@ -43,7 +46,10 @@ pub fn run() {
                 whisper: std::sync::Arc::new(engine),
                 recording: std::sync::Arc::new(std::sync::Mutex::new(None)),
                 target: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                paused: AtomicBool::new(false),
             });
+
+            tray::build(app.handle())?;
 
             match hotkey::install_hotkey(app.handle()) {
                 Ok(_) => {}

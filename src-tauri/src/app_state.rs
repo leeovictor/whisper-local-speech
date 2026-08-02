@@ -1,15 +1,19 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::audio::RecordingSession;
 use crate::whisper::WhisperEngine;
 use crate::window_target::WindowTarget;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum FsmState {
     Idle,
     Recording,
     Transcribing,
+    Error,
 }
 
 pub const HOTKEY: &str = "Ctrl+Alt+Space";
@@ -19,6 +23,13 @@ pub struct AppState {
     pub whisper: Arc<WhisperEngine>,
     pub recording: Arc<Mutex<Option<RecordingSession>>>,
     pub target: Arc<Mutex<Option<WindowTarget>>>,
+    pub paused: AtomicBool,
+}
+
+impl AppState {
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
 }
 
 pub fn default_model_path() -> PathBuf {
@@ -29,5 +40,14 @@ pub fn default_model_path() -> PathBuf {
     data_dir
         .join("WhisperSpeech")
         .join("models")
-        .join("ggml-base.bin")
+        .join("ggml-small.bin")
+}
+
+pub fn set_state(app: &AppHandle, new: FsmState) {
+    {
+        let state = app.state::<AppState>();
+        let mut fsm = state.fsm.lock().expect("fsm mutex envenenado");
+        *fsm = new;
+    }
+    let _ = app.emit("fsm-change", new);
 }
