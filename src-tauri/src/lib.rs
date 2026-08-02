@@ -1,5 +1,6 @@
 pub mod app_state;
 pub mod audio;
+pub mod clipboard;
 pub mod hotkey;
 pub mod injection;
 pub mod tray;
