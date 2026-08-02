@@ -14,6 +14,7 @@ pub enum FsmState {
     Recording,
     Transcribing,
     Error,
+    Cancel,
 }
 
 pub const HOTKEY: &str = "Ctrl+Alt+Space";
@@ -48,6 +49,16 @@ pub fn set_state(app: &AppHandle, new: FsmState) {
         let state = app.state::<AppState>();
         let mut fsm = state.fsm.lock().expect("fsm mutex envenenado");
         *fsm = new;
+    }
+    let app_clone = app.clone();
+    if new == FsmState::Recording {
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = crate::hotkey::install_cancel_hotkey(&app_clone);
+        });
+    } else {
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::hotkey::uninstall_cancel_hotkey(&app_clone);
+        });
     }
     let _ = app.emit("fsm-change", new);
 }

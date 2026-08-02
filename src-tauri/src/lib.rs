@@ -15,9 +15,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
+                .with_handler(|app, shortcut, event| {
                     if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                        hotkey::on_hotkey_pressed(app);
+                        if shortcut == &hotkey::cancel_shortcut() {
+                            hotkey::on_cancel_pressed(app);
+                        } else {
+                            hotkey::on_hotkey_pressed(app);
+                        }
                     }
                 })
                 .build(),

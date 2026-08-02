@@ -28,6 +28,24 @@ pub fn install_hotkey(app: &AppHandle) -> Result<(), HotkeyError> {
         .map_err(|e| HotkeyError::Register(e.to_string()))
 }
 
+pub fn cancel_shortcut() -> Shortcut {
+    Shortcut::new(None, Code::Escape)
+}
+
+pub fn install_cancel_hotkey(app: &AppHandle) -> Result<(), HotkeyError> {
+    app.global_shortcut()
+        .register(cancel_shortcut())
+        .map_err(|e| HotkeyError::Register(e.to_string()))
+}
+
+pub fn uninstall_cancel_hotkey(app: &AppHandle) {
+    let _ = app.global_shortcut().unregister(cancel_shortcut());
+}
+
+pub fn on_cancel_pressed(app: &AppHandle) {
+    cancel_recording(app);
+}
+
 pub fn spawn_watchdog(app: AppHandle) {
     let shortcut = default_shortcut();
     tauri::async_runtime::spawn(async move {
@@ -132,7 +150,34 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
         }
         FsmState::Transcribing => {}
         FsmState::Error => {}
+        FsmState::Cancel => {}
     }
+}
+
+pub fn cancel_recording(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    {
+        let fsm = state.fsm.lock().expect("fsm mutex envenenado");
+        if *fsm != FsmState::Recording {
+            return;
+        }
+    }
+    {
+        let mut recording = state
+            .recording
+            .lock()
+            .expect("recording mutex envenenado");
+        if let Some(session) = recording.take() {
+            session.cancel();
+        }
+    }
+    *state.target.lock().expect("target mutex envenenado") = None;
+    set_state(app, FsmState::Cancel);
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        set_state(&app_clone, FsmState::Idle);
+    });
 }
 
 fn set_error_and_recover(app: &AppHandle) {
