@@ -130,13 +130,7 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
                         &target,
                         clipboard::DEFAULT_INJECTION_THRESHOLD,
                     )
-                    .map_err(|e| {
-                            if matches!(e, injection::InjectionError::Uipi) {
-                                "UIPI: janela alvo elevada".to_string()
-                            } else {
-                                format!("injeção: {}", e)
-                            }
-                        })?;
+                    .map_err(|e| injection_error_msg(&e))?;
 
                     Ok(result.text)
                 })();
@@ -183,6 +177,35 @@ pub fn cancel_recording(app: &AppHandle) {
         tokio::time::sleep(Duration::from_secs(2)).await;
         set_state(&app_clone, FsmState::Idle);
     });
+}
+
+fn injection_error_msg(e: &injection::InjectionError) -> String {
+    match e {
+        injection::InjectionError::Uipi => {
+            tracing::error!("UIPI: janela alvo elevada — injeção abortada");
+            "Não foi possível inserir o texto: a janela alvo é elevada (UIPI).".to_string()
+        }
+        injection::InjectionError::Focus => {
+            tracing::error!("janela alvo perdeu o foco — injeção abortada");
+            "Não foi possível inserir o texto: a janela alvo perdeu o foco.".to_string()
+        }
+        injection::InjectionError::Clipboard(inner) => {
+            tracing::error!("falha no clipboard: {inner}");
+            format!("Falha ao preparar o clipboard: {inner}.")
+        }
+        injection::InjectionError::Paste(inner) => {
+            tracing::error!("falha ao colar o texto: {inner}");
+            format!("Falha ao colar o texto: {inner}.")
+        }
+        injection::InjectionError::RestoreFailed(inner) => {
+            tracing::error!("falha ao restaurar o clipboard original: {inner}");
+            "O texto foi colado, mas não foi possível restaurar seu clipboard original.".to_string()
+        }
+        injection::InjectionError::Enigo(inner) => {
+            tracing::error!("falha ao digitar o texto: {inner}");
+            format!("Falha ao digitar o texto: {inner}.")
+        }
+    }
 }
 
 fn set_error_and_recover(app: &AppHandle) {
