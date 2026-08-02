@@ -5,6 +5,8 @@ pub mod injection;
 pub mod whisper;
 pub mod window_target;
 
+use tauri::Manager;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -43,7 +45,7 @@ pub fn run() {
                 target: std::sync::Arc::new(std::sync::Mutex::new(None)),
             });
 
-            match hotkey::install_hotkey(&app.handle()) {
+            match hotkey::install_hotkey(app.handle()) {
                 Ok(_) => {}
                 Err(e) => {
                     eprintln!("[!] {}", e);

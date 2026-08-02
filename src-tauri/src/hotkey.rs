@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use tauri::AppHandle;
-use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 use tauri_plugin_notification::NotificationExt;
 use thiserror::Error;
 
@@ -34,7 +34,7 @@ pub fn spawn_watchdog(app: AppHandle) {
         let mut interval = tokio::time::interval(Duration::from_secs(30));
         loop {
             interval.tick().await;
-            if let Err(e) = app.global_shortcut().register(shortcut.clone()) {
+            if let Err(e) = app.global_shortcut().register(shortcut) {
                 notify_error(
                     &app,
                     &format!("watchdog: hotkey perdido - {}", e),
@@ -79,7 +79,7 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
             let whisper = state.whisper.clone();
 
             tauri::async_runtime::spawn_blocking(move || {
-                let result: Result<(), String> = (|| {
+                let result: Result<String, String> = (|| {
                     let session =
                         recording_arc
                             .lock()
