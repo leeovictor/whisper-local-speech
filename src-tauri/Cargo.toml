@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "WhisperSpeech — aplicativo Windows de speech-to-text (tray + hotkey global)"
 authors = ["leeovictor"]
 edition = "2021"
+default-run = "whisper-speech"
 
 [lib]
 name = "whisper_speech_lib"
