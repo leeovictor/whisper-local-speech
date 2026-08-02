@@ -9,6 +9,10 @@ edition = "2021"
 name = "whisper_speech_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bin]]
+name = "stt-poc"
+path = "src/bin/stt_poc.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
