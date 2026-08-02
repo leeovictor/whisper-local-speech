@@ -5,7 +5,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut}
 use tauri_plugin_notification::NotificationExt;
 use thiserror::Error;
 
-use crate::app_state::{AppState, FsmState};
+use crate::app_state::{set_state, AppState, FsmState};
 use crate::audio::RecordingSession;
 use crate::injection;
 use crate::whisper::WhisperOpts;
@@ -46,14 +46,15 @@ pub fn spawn_watchdog(app: AppHandle) {
 
 pub fn on_hotkey_pressed(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let mut fsm = state.fsm.lock().expect("fsm mutex envenenado");
+    let current = *state.fsm.lock().expect("fsm mutex envenenado");
 
-    match *fsm {
+    match current {
         FsmState::Idle => {
             let target = match window_target::capture_foreground() {
                 Ok(t) => t,
                 Err(e) => {
                     notify_error(app, &format!("captura de janela falhou: {}", e));
+                    set_error_and_recover(app);
                     return;
                 }
             };
@@ -61,19 +62,18 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
                 Ok(s) => s,
                 Err(e) => {
                     notify_error(app, &format!("áudio: {}", e));
+                    set_error_and_recover(app);
                     return;
                 }
             };
             *state.recording.lock().expect("recording mutex envenenado") = Some(session);
             *state.target.lock().expect("target mutex envenenado") = Some(target);
-            *fsm = FsmState::Recording;
+            set_state(app, FsmState::Recording);
         }
         FsmState::Recording => {
-            *fsm = FsmState::Transcribing;
-            drop(fsm);
+            set_state(app, FsmState::Transcribing);
 
             let app_clone = app.clone();
-            let fsm_arc = state.fsm.clone();
             let recording_arc = state.recording.clone();
             let target_arc = state.target.clone();
             let whisper = state.whisper.clone();
@@ -118,19 +118,27 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
                 match result {
                     Ok(text) => {
                         notify_done(&app_clone, &text);
+                        set_state(&app_clone, FsmState::Idle);
                     }
                     Err(e) => {
                         notify_error(&app_clone, &e);
+                        set_error_and_recover(&app_clone);
                     }
                 }
-
-                *fsm_arc
-                    .lock()
-                    .expect("fsm mutex envenenado") = FsmState::Idle;
             });
         }
         FsmState::Transcribing => {}
+        FsmState::Error => {}
     }
+}
+
+fn set_error_and_recover(app: &AppHandle) {
+    set_state(app, FsmState::Error);
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        set_state(&app_clone, FsmState::Idle);
+    });
 }
 
 fn notify_error(app: &AppHandle, msg: &str) {
