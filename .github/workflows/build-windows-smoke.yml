@@ -1,0 +1,113 @@
+name: Windows installer smoke build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.agents/**'
+      - 'scripts/**'
+      - 'models.txt'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.agents/**'
+      - 'scripts/**'
+      - 'models.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TARGET_DIR: 'C:\wt'
+  VULKAN_SDK_VERSION: '1.4.350.0'
+
+jobs:
+  build:
+    name: NSIS (${{ matrix.variant }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [vulkan, cpu-only]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.variant }}
+
+      - name: Cache Vulkan SDK
+        if: matrix.variant == 'vulkan'
+        id: vulkan_cache
+        uses: actions/cache@v4
+        with:
+          path: 'C:\VulkanSDK'
+          key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}
+
+      - name: Install Vulkan SDK
+        if: matrix.variant == 'vulkan' && steps.vulkan_cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $sdkPath = "C:\VulkanSDK\$env:VULKAN_SDK_VERSION"
+          $installer = Join-Path $env:RUNNER_TEMP 'vulkan-sdk.exe'
+          $url = "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkan-sdk.exe"
+
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          & $installer --root $sdkPath --accept-licenses --default-answer --confirm-command install
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Vulkan SDK installer failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Configure Vulkan SDK environment
+        if: matrix.variant == 'vulkan'
+        shell: pwsh
+        run: |
+          $sdkPath = "C:\VulkanSDK\$env:VULKAN_SDK_VERSION"
+
+          if (-not (Test-Path $sdkPath)) {
+            throw "Vulkan SDK was not found at $sdkPath"
+          }
+
+          "VULKAN_SDK=$sdkPath" >> $env:GITHUB_ENV
+          "$sdkPath\Bin" >> $env:GITHUB_PATH
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Build installer with Vulkan
+        if: matrix.variant == 'vulkan'
+        run: npm run tauri build
+
+      - name: Build CPU-only installer
+        if: matrix.variant == 'cpu-only'
+        run: npm run tauri build -- -- --no-default-features
+
+      - name: Upload NSIS installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: whisperspeech-nsis-${{ matrix.variant }}-${{ github.sha }}
+          path: 'C:\wt\release\bundle\nsis\*.exe'
+          if-no-files-found: error
+          retention-days: 7

@@ -120,6 +120,12 @@ Tauri v2 + Rust backend / React+Vite+TS settings UI. Whisper in-process via `whi
 - `.agents/skills/gh-stack/` — stacked-PR workflow skill; use when creating chains of dependent PRs.
 - Git remote: `git@github.com:leeovictor/whisper-local-speech.git` (note: repo name differs from local directory name).
 
+## CI de empacotamento
+
+- `.github/workflows/build-windows-smoke.yml` valida o empacotamento NSIS em `windows-2022` para as variantes `vulkan` e `cpu-only`.
+- O smoke build não publica releases, não inclui modelo, não assina artefatos e não executa testes; ele apenas envia os installers como artifacts temporários.
+- O installer de distribuição, com modelo bundleado, assinatura e auto-update, continua sendo a entrega da Fase 6.
+
 ## Conventions
 
 - Plan, README, and user-facing strings are in **Portuguese**; keep new docs/UI strings consistent with that unless told otherwise.
