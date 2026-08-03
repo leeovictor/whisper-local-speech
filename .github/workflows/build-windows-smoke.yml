@@ -102,7 +102,7 @@ jobs:
 
       - name: Build CPU-only installer
         if: matrix.variant == 'cpu-only'
-        run: npm run tauri build -- --no-default-features
+        run: npm run tauri build -- -- --no-default-features
 
       - name: Upload NSIS installer
         uses: actions/upload-artifact@v4
