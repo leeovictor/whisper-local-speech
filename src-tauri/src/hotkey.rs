@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
-use tauri_plugin_notification::NotificationExt;
 use thiserror::Error;
 
 use crate::app_state::{set_state, AppState, FsmState};
@@ -54,10 +53,7 @@ pub fn spawn_watchdog(app: AppHandle) {
         loop {
             interval.tick().await;
             if let Err(e) = app.global_shortcut().register(shortcut) {
-                notify_error(
-                    &app,
-                    &format!("watchdog: hotkey perdido - {}", e),
-                );
+                tracing::error!("watchdog: hotkey perdido - {}", e);
             }
         }
     });
@@ -75,7 +71,7 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
             let target = match window_target::capture_foreground() {
                 Ok(t) => t,
                 Err(e) => {
-                    notify_error(app, &format!("captura de janela falhou: {}", e));
+                    tracing::error!("captura de janela falhou: {}", e);
                     set_error_and_recover(app);
                     return;
                 }
@@ -83,7 +79,7 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
             let session = match RecordingSession::start() {
                 Ok(s) => s,
                 Err(e) => {
-                    notify_error(app, &format!("áudio: {}", e));
+                    tracing::error!("áudio: {}", e);
                     set_error_and_recover(app);
                     return;
                 }
@@ -136,12 +132,11 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
                 })();
 
                 match result {
-                    Ok(text) => {
-                        notify_done(&app_clone, &text);
+                    Ok(_) => {
                         set_state(&app_clone, FsmState::Idle);
                     }
                     Err(e) => {
-                        notify_error(&app_clone, &e);
+                        tracing::error!("{}", e);
                         set_error_and_recover(&app_clone);
                     }
                 }
@@ -215,30 +210,4 @@ fn set_error_and_recover(app: &AppHandle) {
         tokio::time::sleep(Duration::from_secs(3)).await;
         set_state(&app_clone, FsmState::Idle);
     });
-}
-
-fn notify_error(app: &AppHandle, msg: &str) {
-    let _ = app.notification().builder()
-        .title("WhisperSpeech")
-        .body(msg)
-        .show();
-}
-
-fn notify_done(app: &AppHandle, preview: &str) {
-    const LIMIT: usize = 80;
-    let truncated = if preview.chars().count() > LIMIT {
-        let end = preview
-            .char_indices()
-            .nth(LIMIT)
-            .map(|(i, _)| i)
-            .unwrap_or(preview.len());
-        format!("{}…", &preview[..end])
-    } else {
-        preview.to_string()
-    };
-    let msg = format!("Transcrição concluída: {}", truncated);
-    let _ = app.notification().builder()
-        .title("WhisperSpeech")
-        .body(msg)
-        .show();
 }
