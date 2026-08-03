@@ -28,7 +28,6 @@ pub fn run() {
                 })
                 .build(),
         )
-        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let model_path = app_state::default_model_path();
             if !model_path.exists() {

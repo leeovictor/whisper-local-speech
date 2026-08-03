@@ -5,7 +5,6 @@
   "windows": ["settings"],
   "permissions": [
     "core:default",
-    "notification:default",
     "global-shortcut:default"
   ]
 }
