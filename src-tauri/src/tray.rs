@@ -6,9 +6,9 @@ use tracing::debug;
 
 use crate::app_state::{AppState, FsmState};
 
-const IDLE_BYTES: &[u8] = include_bytes!("../icons/icon-idle.ico");
-const RECORDING_BYTES: &[u8] = include_bytes!("../icons/icon-recording.ico");
-const TRANSCRIBING_BYTES: &[u8] = include_bytes!("../icons/icon-transcribing.ico");
+const IDLE_BYTES: &[u8] = include_bytes!("../icons/icon-idle.png");
+const RECORDING_BYTES: &[u8] = include_bytes!("../icons/icon-recording.png");
+const TRANSCRIBING_BYTES: &[u8] = include_bytes!("../icons/icon-transcribing.png");
 const ERROR_BYTES: &[u8] = include_bytes!("../icons/icon-error.ico");
 
 pub struct TrayIcons {
