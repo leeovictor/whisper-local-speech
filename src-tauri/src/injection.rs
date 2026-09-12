@@ -42,9 +42,7 @@ pub fn inject(
 ) -> Result<(), InjectionError> {
     match window_target::check_uipi(target) {
         Err(WindowTargetError::Elevated) => return Err(InjectionError::Uipi),
-        Err(WindowTargetError::Win32(e))
-            if e.contains("possível processo elevado") =>
-        {
+        Err(WindowTargetError::Win32(e)) if e.contains("possível processo elevado") => {
             return Err(InjectionError::Uipi);
         }
         _ => {}
@@ -62,8 +60,8 @@ pub fn inject(
 fn paste_text(text: &str) -> Result<(), InjectionError> {
     let snapshot = clipboard::backup_all()?;
 
-    let mut clipboard = arboard::Clipboard::new()
-        .map_err(|e| InjectionError::Paste(e.to_string()))?;
+    let mut clipboard =
+        arboard::Clipboard::new().map_err(|e| InjectionError::Paste(e.to_string()))?;
     clipboard
         .set_text(text.to_string())
         .map_err(|e| InjectionError::Paste(e.to_string()))?;
@@ -71,8 +69,7 @@ fn paste_text(text: &str) -> Result<(), InjectionError> {
     paste_key();
     std::thread::sleep(Duration::from_millis(PASTE_SLEEP_MS));
 
-    clipboard::restore(&snapshot)
-        .map_err(|e| InjectionError::RestoreFailed(e.to_string()))?;
+    clipboard::restore(&snapshot).map_err(|e| InjectionError::RestoreFailed(e.to_string()))?;
     Ok(())
 }
 

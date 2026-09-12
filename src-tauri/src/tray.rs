@@ -21,8 +21,7 @@ pub struct TrayIcons {
 impl TrayIcons {
     fn load() -> Self {
         let decode = |bytes: &[u8]| {
-            Image::from_bytes(bytes)
-                .unwrap_or_else(|e| panic!("falha ao decodificar ícone: {}", e))
+            Image::from_bytes(bytes).unwrap_or_else(|e| panic!("falha ao decodificar ícone: {}", e))
         };
         Self {
             idle: decode(IDLE_BYTES),
@@ -58,9 +57,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
 
     let pause = MenuItemBuilder::with_id("pause", "Pause hotkey").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Sair").build(app)?;
-    let menu = MenuBuilder::new(app)
-        .items(&[&pause, &quit])
-        .build()?;
+    let menu = MenuBuilder::new(app).items(&[&pause, &quit]).build()?;
 
     {
         let app_clone = app.clone();

@@ -166,7 +166,11 @@ fn transcribe_empty_samples_does_not_panic() {
     let eng = common::shared_engine(model);
     let result = eng.transcribe(&[], WhisperOpts::default());
     match result {
-        Ok(r) => assert!(r.text.is_empty(), "input vazio produziu texto: '{}'", r.text),
+        Ok(r) => assert!(
+            r.text.is_empty(),
+            "input vazio produziu texto: '{}'",
+            r.text
+        ),
         Err(_) => { /* erro aceitavel */ }
     }
 }

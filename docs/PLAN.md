@@ -11,7 +11,7 @@ Aplicativo **residente no tray** para Windows 10/11 que, ao acionar um hotkey gl
 | **Stack** | **Tauri v2** (Rust + WebView2 opcional) | Binary único (~3–10 MB sem modelo), tray maduro, hotkey oficial, installer MSI/NSIS pequeno, auto-update. Python/Electron seriam mais pesados para um utilitário residente. |
 | **Backend Whisper** | **whisper.cpp via `whisper-rs` 0.16** (in-process) | Latência mais baixa (sem startup Python/PyTorch), ~1 GB RAM no small, Vulkan → GPU AMD/Intel/NVIDIA, Silero VAD nativo, binary único. |
 | **Inserção de texto** | **`SendInput` + `KEYEVENTF_UNICODE`** via `enigo.text()` como padrão; **clipboard paste** (com backup/restore) para textos > ~200 chars | SendInput funciona em browsers, terminais, editores, Office, Electron, com Unicode/emoji. Clipboard é O(1) para texto longo mas clobbers clipboard do usuário. |
-| **Modelo padrão** | **`small`** (466 MiB disco, ~852 MB RAM) | Equilíbrio qualidade/latência em CPU. `base` como opção "rápido", `medium` como "alta qualidade (GPU)". |
+| **Modelo padrão** | **`large-v3`** (2.9 GiB disco, ~3.9 GB RAM) | Melhor qualidade em pt, code-switching (inglês no meio) e jargão/siglas; cabe na GPU Vulkan (GTX 1070, 8 GB) e nos 16 GB de RAM da máquina-alvo. `small`/`base` seguem como opções leves via `WHISPER_MODEL_PATH`. |
 | **Idioma** | Português (`pt`) como default; configurável | whisper.cpp aceita `language="pt"`. |
 | **Hotkey** | `Ctrl+Alt+Space` (toggle); configurável em settings | Combinação com baixo conflito no Windows. |
 | **UI** | Tray icon + pequena janela de settings (WebView2) | Tauri `tray-icon` core API + janela opcional. |
@@ -19,7 +19,7 @@ Aplicativo **residente no tray** para Windows 10/11 que, ao acionar um hotkey gl
 ### Decisões confirmadas (após feedback)
 
 1. **Framework do frontend**: **React + Vite + TypeScript** (`@tauri-apps/api` para IPC). Componentes planejados: `HotkeyPicker`, `ModelPicker`, `LanguagePicker`, `InjectionSettings`, `GeneralSettings`.
-2. **Distribuição do modelo**: **bundle `ggml-small.bin` (~466 MiB) no installer** via `bundle.resources` → `$RESOURCE` dir. Outros modelos (base/medium/large) opcionais via download na 1ª execução a partir da janela de settings. Installer final ~470–500 MB.
+2. **Distribuição do modelo**: default `ggml-large-v3.bin` (~2,9 GiB). Bundle no installer vs. download on-demand na 1ª execução é **decisão pendente da Fase 6**; até lá o modelo é providenciado manualmente em `%LOCALAPPDATA%\WhisperSpeech\models\` (ou via `WHISPER_MODEL_PATH`).
 3. **GPU build**: **feature `vulkan` ativa por default** — cobre AMD/Intel/NVIDIA sem CUDA toolkit em build time; fallback automático para CPU se GPU não detectada. Build único cobre CPU + qualquer GPU. Feature `cuda` mantida como opt-in para um build alternativo NVIDIA-only (futuro, só se benchmarks justificarem).
 4. **Backend Whisper**: **somente `whisper-rs`** (whisper.cpp). Sem sidecar faster-whisper, sem abstração pluggable — manter simples.
 5. **Nome do produto**: `WhisperSpeech` (identifier `com.whisperspeech.app`), repo/diretório `whisper-speech`.
@@ -111,12 +111,12 @@ O projeto é 100% Windows-only por design: WASAPI (`cpal`), WebView2 (Tauri no W
 |---|---|---|---|---|
 | tiny | 75 MiB | ~273 MB | alto | máquinas muito fracas |
 | base | 142 MiB | ~388 MB | ok | modo "rápido" |
-| **small** | **466 MiB** | **~852 MB** | **bom (recomendado)** | **default p/ CPU** |
+| small | 466 MiB | ~852 MB | bom | opção leve via override |
 | medium | 1.5 GiB | ~2.1 GB | muito bom | alta qualidade (GPU) |
-| large-v3 | 2.9 GiB | ~3.9 GB | excelente | servidor/estação |
+| **large-v3** | **2.9 GiB** | **~3.9 GB** | **excelente** | **default do app (GPU Vulkan)** |
 | small Q5_0 | ~270 MiB | ~700 MB | bom | tight de RAM |
 
-Benchmarks (5s clip, warm): small em CPU i7 ~0.5–1 s; small em GPU ~0.2–0.5 s. Em Português o `small` já tem WER razoável; `medium` é visivelmente melhor mas exige GPU para sensação instantânea. **Default = small.**
+Benchmarks (5s clip, warm): small em CPU i7 ~0.5–1 s; small em GPU ~0.2–0.5 s. Em Português o `small` já tem WER razoável; `medium` é visivelmente melhor mas exige GPU para sensação instantânea. **Default = large-v3** (melhor em code-switching/jargão); máquinas fracas podem apontar `WHISPER_MODEL_PATH` para `small`/`base`.
 
 ---
 
@@ -149,10 +149,10 @@ Benchmarks (5s clip, warm): small em CPU i7 ~0.5–1 s; small em GPU ~0.2–0.5 
   Tray (core tray-icon) ◄── tauri::tray::TrayIconBuilder + Menu                │
   Plugins: autostart, single-instance, updater, notification                 │
                        └─────────────────────────────────────────────────────────┘
-                                   Modelo ggml-small.bin bundleado no installer
-                                   (bundle.resources → $RESOURCE dir);
-                                   outros modelos via download da HuggingFace
-                                   → %LOCALAPPDATA%\WhisperSpeech\models\*.bin
+                                   Modelo default ggml-large-v3.bin em
+                                   %LOCALAPPDATA%\WhisperSpeech\models\;
+                                   bundle no installer vs. download on-demand
+                                   é decisão da Fase 6
 ```
 
 ### Fluxo de execução (cada utterance)
@@ -396,7 +396,7 @@ whisper-speech/
 
 Mínima, ~480×560 px. Seções:
 1. **Hotkey**: botão "Pressione uma combinação…" captura próxima chord.
-2. **Modelo**: dropdown (tiny/base/**small**/medium/large-v3) com badge de tamanho estimado em disco/RAM; botão "Baixar" ao lado dos não-instalados; botão "Selecionar arquivo .bin…" (dialog).
+2. **Modelo**: dropdown (tiny/base/small/medium/**large-v3**) com badge de tamanho estimado em disco/RAM; botão "Baixar" ao lado dos não-instalados; botão "Selecionar arquivo .bin…" (dialog).
 3. **Idioma**: dropdown (pt, en, es, auto-detect).
 4. **Dispositivo**: `cpu` | `auto (vulkan)`. Aviso se GPU não detectada.
 5. **Injeção de texto**: radio (Auto / Sempre digitar / Sempre colar); slider "limiar para colar (chars)"; checkbox "Salvar gravações em disco".
@@ -411,7 +411,7 @@ Mínima, ~480×560 px. Seções:
 
 - **Installer**: NSIS (`perUser`, sem admin) — cross-compilável do Linux via `cargo-xwin` (LLVM/LLD). MSI opcional.
 - **WebView2**: `downloadBootstrapper` (0 MB extra em Win10/11 que já têm runtime).
-- **Modelo bundleado**: `ggml-small.bin` (~466 MiB) dentro do installer via `bundle.resources` → `$RESOURCE` dir. Installer final ~470–500 MB. Outros modelos (base/medium/large) opcionais, baixados da HuggingFace a partir da janela de settings.
+- **Modelo bundleado**: default é `ggml-large-v3.bin` (~2,9 GiB). Bundle no installer (~3 GB) vs. download on-demand na 1ª execução é **decisão pendente da Fase 6** (não implementada agora). Outros modelos (tiny/base/small/medium) opcionais, baixados da HuggingFace a partir da janela de settings.
 - **VC++ Redistributable**: necessário (whisper.cpp linka com MSVC runtime). Hook NSIS `NSIS_HOOK_POSTINSTALL` para instalar silenciosamente.
 - **Assinatura**: assinar o installer (`tauri` config `windows.certificateThumbprint`). Sem assinatura, SmartScreen + AV heurísticas (app que captura áudio + simula keystroke) vão flaggear.
 - **Build matrix** (uma build default cobre tudo):
@@ -454,7 +454,7 @@ Mínima, ~480×560 px. Seções:
 
 ### Fase 6 — Empacotamento + auto-update (~1 dia)
 - Validar build default com `vulkan` feature (CPU fallback); build `cuda` alternativo só se benchmarks justificarem.
-- Bundle `ggml-small.bin` via `bundle.resources`; NSIS config, `cargo-tauri bundle`, assinatura, hooks VCRedist.
+- Bundle do modelo default `ggml-large-v3.bin` (ou download on-demand — decisão pendente) via `bundle.resources`; NSIS config, `cargo-tauri bundle`, assinatura, hooks VCRedist.
 - `tauri-plugin-updater` endpoint.
 
 ### Fase 7 — Polish (~flexível)
@@ -475,8 +475,8 @@ Mínima, ~480×560 px. Seções:
 | SmartScreen/AV flaggear app que simula keystrokes + captura áudio | Alta | Assinar installer; documentar publicamente; enviar para MS para whitelist. |
 | Device de áudio não suporta 16k/mono nativo | Baixa | Resample com `rubato`. |
 | Conflito de hotkey com outro app | Média | Detectar falha em `register()` e abrir settings para usuário mudar. |
-| Latência alta em CPU fraco (celeron) | Média | Default `small`; oferecer `base` como "rápido"; fornecer benchmark no UI. |
-| Installer grande (~470 MB com `small` bundleado) | Média | Aceitável para utilitário STT; NSIS `perUser` sem admin. Alternativa: build sem modelo + download na 1ª execução se necessário. |
+| Latência alta em CPU fraco (celeron) ou GPU Pascal | Média | Default agora é `large-v3`; medir no teste manual e, se necessário, usar `large-v3-turbo`/`q5_0` ou voltar a `small` via `WHISPER_MODEL_PATH`; benchmark no UI. |
+| Installer grande (~3 GB com `large-v3` bundleado) | Alta | Decisão pendente da Fase 6: bundle vs. download on-demand na 1ª execução. NSIS `perUser` sem admin. |
 
 ---
 

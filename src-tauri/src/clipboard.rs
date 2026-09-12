@@ -23,8 +23,7 @@ pub enum ClipboardError {
 }
 
 pub fn backup_all() -> Result<ClipboardSnapshot, ClipboardError> {
-    let _clip = Clipboard::new_attempts(10)
-        .map_err(|e| ClipboardError::Open(e.to_string()))?;
+    let _clip = Clipboard::new_attempts(10).map_err(|e| ClipboardError::Open(e.to_string()))?;
 
     let mut snapshot = ClipboardSnapshot::default();
     for format in EnumFormats::new() {
@@ -45,8 +44,7 @@ pub fn backup_all() -> Result<ClipboardSnapshot, ClipboardError> {
 }
 
 pub fn restore(snapshot: &ClipboardSnapshot) -> Result<(), ClipboardError> {
-    let _clip = Clipboard::new_attempts(10)
-        .map_err(|e| ClipboardError::Open(e.to_string()))?;
+    let _clip = Clipboard::new_attempts(10).map_err(|e| ClipboardError::Open(e.to_string()))?;
 
     empty().map_err(|e| ClipboardError::Open(e.to_string()))?;
 

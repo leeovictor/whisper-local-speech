@@ -72,6 +72,7 @@ fn main() -> anyhow::Result<()> {
             language,
             translate: false,
             vad,
+            initial_prompt: whisper_speech_lib::whisper::initial_prompt_from_env(),
         },
     )?;
 

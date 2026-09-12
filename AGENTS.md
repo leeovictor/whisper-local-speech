@@ -108,7 +108,7 @@ $synth2.Dispose()
 
 - **Windows-only app** (WASAPI, WebView2, `SendInput`, Win32 tray/hotkey/clipboard). Build and run on **Windows native**. WSL2 can edit code and run Vite/git but cannot run `cargo tauri dev`, test runtime behavior, build MSI (WiX), or build `whisper-rs` with Vulkan/CUDA. If working from WSL2, keep the repo on the Windows filesystem (`/mnt/c/...`), never inside the WSL2 filesystem. See `docs/PLAN.md` §1.4 "WSL2 vs Windows nativo".
 - **Default `whisper-rs` feature is `vulkan`** (covers AMD/Intel/NVIDIA, automatic CPU fallback). A `cuda` feature exists as opt-in for a separate NVIDIA-only build only — do not enable by default.
-- **Product name**: `WhisperSpeech`, identifier `com.whisperspeech.app`. Default language: Portuguese (`pt`). Default model: `small`.
+- **Product name**: `WhisperSpeech`, identifier `com.whisperspeech.app`. Default language: Portuguese (`pt`). Default model: `large-v3`.
 - `whisper-rs` upstream moved from GitHub to Codeberg (GitHub repo archived). Pin via crates.io, not a git rev to the archived repo.
 
 ## Stack (decided, not negotiable)

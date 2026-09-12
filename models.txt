@@ -1,3 +1,11 @@
 # Modelos ggml do whisper.cpp — URLs e SHA256 oficiais.
-# Preenchido em US-5.2 / Fase 6 (bundle do ggml-small.bin).
 # Fonte: https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{model}.bin
+#
+# Default do app (desde 2026-09): ggml-large-v3.bin
+ggml-large-v3.bin
+  URL:     https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin
+  SHA256:  64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2
+  Tamanho: 3095033483 bytes (2,88 GiB)
+#
+# O bundle do installer (Fase 6) mirará o large-v3 (~2,9 GiB) ou download
+# on-demand — decisão final da Fase 6.

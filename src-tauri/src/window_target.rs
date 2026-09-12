@@ -68,7 +68,9 @@ pub fn restore_focus(target: &WindowTarget) -> Result<(), WindowTargetError> {
             std::thread::sleep(Duration::from_millis(50));
             Ok(())
         } else {
-            Err(WindowTargetError::Win32("SetForegroundWindow falhou".into()))
+            Err(WindowTargetError::Win32(
+                "SetForegroundWindow falhou".into(),
+            ))
         }
     }
 }
@@ -76,16 +78,12 @@ pub fn restore_focus(target: &WindowTarget) -> Result<(), WindowTargetError> {
 pub fn check_uipi(target: &WindowTarget) -> Result<(), WindowTargetError> {
     unsafe {
         let self_level = get_integrity_level(GetCurrentProcess())?;
-        let target_handle = OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION,
-            false,
-            target.pid,
-        )
-        .map_err(|_| {
-            WindowTargetError::Win32(
-                "não foi possível abrir o processo alvo (possível processo elevado)".into(),
-            )
-        })?;
+        let target_handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, target.pid)
+            .map_err(|_| {
+                WindowTargetError::Win32(
+                    "não foi possível abrir o processo alvo (possível processo elevado)".into(),
+                )
+            })?;
         let target_level = get_integrity_level(target_handle);
         let _ = CloseHandle(target_handle);
         let target_level = target_level?;
@@ -98,9 +96,8 @@ pub fn check_uipi(target: &WindowTarget) -> Result<(), WindowTargetError> {
 
 unsafe fn get_integrity_level(handle: HANDLE) -> Result<u32, WindowTargetError> {
     let mut token_handle = HANDLE::default();
-    OpenProcessToken(handle, TOKEN_QUERY, &mut token_handle).map_err(|e| {
-        WindowTargetError::Win32(format!("OpenProcessToken: {}", e))
-    })?;
+    OpenProcessToken(handle, TOKEN_QUERY, &mut token_handle)
+        .map_err(|e| WindowTargetError::Win32(format!("OpenProcessToken: {}", e)))?;
 
     let mut len = 0u32;
     let mut buf = vec![0u8; 256];

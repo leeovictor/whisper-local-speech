@@ -19,6 +19,7 @@ pub struct WhisperOpts {
     pub language: String,
     pub translate: bool,
     pub vad: bool,
+    pub initial_prompt: Option<String>,
 }
 
 impl Default for WhisperOpts {
@@ -27,6 +28,7 @@ impl Default for WhisperOpts {
             language: "pt".into(),
             translate: false,
             vad: false,
+            initial_prompt: None,
         }
     }
 }
@@ -73,6 +75,9 @@ impl WhisperEngine {
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(Some(&opts.language));
         params.set_translate(opts.translate);
+        if let Some(prompt) = normalize_prompt(opts.initial_prompt) {
+            params.set_initial_prompt(&prompt);
+        }
         params.set_n_threads(n_threads);
         params.set_no_timestamps(true);
 
@@ -81,8 +86,11 @@ impl WhisperEngine {
         let elapsed = start.elapsed();
 
         let n_segments = state.full_n_segments();
-        let segments = (0..n_segments)
-            .map(|i| state.get_segment(i).and_then(|seg| seg.to_str_lossy().ok().map(|c| c.into_owned())));
+        let segments = (0..n_segments).map(|i| {
+            state
+                .get_segment(i)
+                .and_then(|seg| seg.to_str_lossy().ok().map(|c| c.into_owned()))
+        });
         let text = collect_segment_text(segments);
         Ok(TranscriptionResult { text, elapsed })
     }
@@ -111,7 +119,10 @@ fn vad_trim(
     };
 
     if !vad_model_path.exists() {
-        eprintln!("[!] Modelo VAD não encontrado em: {}", vad_model_path.display());
+        eprintln!(
+            "[!] Modelo VAD não encontrado em: {}",
+            vad_model_path.display()
+        );
         eprintln!("    Faça o download manual:");
         eprintln!("    mkdir \"$env:LOCALAPPDATA\\WhisperSpeech\\models\" -Force");
         eprintln!(
@@ -123,8 +134,7 @@ fn vad_trim(
     }
 
     let ctx_params = WhisperVadContextParams::default();
-    let mut vad_ctx =
-        WhisperVadContext::new(&vad_model_path.to_string_lossy(), ctx_params)?;
+    let mut vad_ctx = WhisperVadContext::new(&vad_model_path.to_string_lossy(), ctx_params)?;
 
     let vad_params = WhisperVadParams::default();
     let segments = vad_ctx.segments_from_samples(vad_params, samples)?;
@@ -174,6 +184,19 @@ pub fn collect_segment_text<I: IntoIterator<Item = Option<String>>>(segments: I)
     text.trim().to_string()
 }
 
+/// Normaliza um prompt opcional: devolve `None` para ausência, vazio ou só
+/// whitespace; caso contrário devolve o texto trimado.
+pub fn normalize_prompt(prompt: Option<String>) -> Option<String> {
+    prompt
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+}
+
+/// Lê `WHISPER_INITIAL_PROMPT` do ambiente e delega para [`normalize_prompt`].
+pub fn initial_prompt_from_env() -> Option<String> {
+    normalize_prompt(std::env::var("WHISPER_INITIAL_PROMPT").ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,6 +207,26 @@ mod tests {
         assert_eq!(opts.language, "pt");
         assert!(!opts.translate);
         assert!(!opts.vad);
+        assert_eq!(opts.initial_prompt, None);
+    }
+
+    #[test]
+    fn normalize_prompt_none_for_absent() {
+        assert_eq!(normalize_prompt(None), None);
+    }
+
+    #[test]
+    fn normalize_prompt_none_for_empty_or_whitespace() {
+        assert_eq!(normalize_prompt(Some(String::new())), None);
+        assert_eq!(normalize_prompt(Some("   \t\n ".to_string())), None);
+    }
+
+    #[test]
+    fn normalize_prompt_trims_text() {
+        assert_eq!(
+            normalize_prompt(Some("  Transcreva em pt-BR.  ".to_string())),
+            Some("Transcreva em pt-BR.".to_string())
+        );
     }
 
     #[test]
@@ -232,20 +275,14 @@ mod tests {
 
     #[test]
     fn collect_segment_text_joins_and_trims() {
-        let result = collect_segment_text([
-            Some("  Olá,  ".to_string()),
-            Some("mundo!  ".to_string()),
-        ]);
+        let result =
+            collect_segment_text([Some("  Olá,  ".to_string()), Some("mundo!  ".to_string())]);
         assert_eq!(result, "Olá,  mundo!");
     }
 
     #[test]
     fn collect_segment_text_ignores_none() {
-        let result = collect_segment_text([
-            Some("a".to_string()),
-            None,
-            Some("b".to_string()),
-        ]);
+        let result = collect_segment_text([Some("a".to_string()), None, Some("b".to_string())]);
         assert_eq!(result, "ab");
     }
 

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 1 — O que é Vulkan?</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+<script defer src="../assets/quiz.js"></script>
+</head>
+<body>
+
+<h1>O que é Vulkan?</h1>
+<p class="meta">Lição 1 · 15 min · Ancorada no build do WhisperSpeech · <a href="../reference/glossario-vulkan.html">Glossário</a></p>
+
+<p><strong>Vulkan é uma API</strong> — um contrato de chamadas de função — para falar com a GPU. É mantida pelo grupo <em>Khronos</em> e funciona em Windows, Linux e Android, com drivers de AMD, Intel e NVIDIA (macOS via projeto MoltenVK).<sup><a href="https://www.vulkan.org/">1</a></sup> Não é uma biblioteca que você instala: é um padrão que os fabricantes de GPU implementam nos seus drivers.</p>
+
+<p>Diferente da API anterior (OpenGL), o Vulkan é chamado de <strong>baixo overhead</strong>: ele não esconde a GPU atrás de abstrações "mágicas". O programa diz exatamente o que quer — quantas filas de trabalho, quanta memória, quais shaders — e paga menos custo de CPU por chamada. O preço é que tudo é mais verboso e explícito.<sup><a href="https://vulkan-tutorial.com/Introduction">2</a></sup></p>
+
+<h2>A ideia que você precisa: CPU vs GPU</h2>
+
+<p>Os dois processadores da sua máquina resolvem problemas diferentes:</p>
+
+<table>
+<tr><th></th><th>CPU</th><th>GPU</th></tr>
+<tr><td>Otimizada para</td><td>latência (uma tarefa rápida)</td><td>throughput (muitas tarefas juntas)</td></tr>
+<tr><td>Núcleos</td><td>poucos, rápidos, sofisticados</td><td>milhares, pequenos, simples</td></tr>
+<tr><td>Bom em</td><td>lógica, decisões, sequências</td><td>o mesmo cálculo sobre muitos dados</td></tr>
+</table>
+
+<p>Multiplicar duas matrizes 2000×2000 é o caso perfeito da GPU: milhões de multiplicações independentes, todas iguais. Whisper (transcrição) é feito de <em>tensores</em> — exatamente esse tipo de operação. Por isso faz sentido acelerar na GPU.</p>
+
+<h2>A pilha: quem é quem</h2>
+
+<p>Quando seu app chama uma função Vulkan, a chamada atravessa duas camadas:</p>
+
+<pre><code>Seu app (whisper.cpp → ggml-vulkan)
+   │  chama vkQueueSubmit() etc.
+   ▼
+Loader — vulkan-1.dll — despacha para o driver certo
+   ▼
+ICD (driver do fabricante) — AMD/Intel/NVIDIA — executa na GPU
+   ▼
+GPU</code></pre>
+
+<p><strong>Loader</strong> é uma biblioteca fina instalada pelo <em>driver da placa de vídeo</em> (no Windows 10+, acompanha o driver de gráficos). <strong>ICD</strong> (Installable Client Driver) é a implementação de verdade, escrita pelo fabricante. É o ICD que roda seus shaders.<sup><a href="https://docs.vulkan.org/spec/latest/">3</a></sup></p>
+
+<h2>Por que o build precisa do SDK e o app pronto não</h2>
+
+<p>Você esbarrou nisto na prática: o <code>whisper-rs-sys</code> aborta com <em>"Please install Vulkan SDK and ensure that VULKAN_SDK env variable is set"</em> (build.rs:226).<sup><a href="file:///C:/Users/leona/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/whisper-rs-sys-0.15.0/build.rs">4</a></sup> O SDK da LunarG é um kit de <strong>desenvolvimento</strong> — não o runtime:</p>
+
+<ul>
+<li><strong>No build</strong>: o SDK fornece os <em>headers</em> da API, o compilador de shaders <code>glslc</code> (GLSL → SPIR-V) e a lib de link <code>vulkan-1.lib</code> — tudo para <em>gerar</em> o executável.</li>
+<li><strong>No runtime</strong>: o app só precisa do <em>loader</em> + ICD, que já vêm instalados com o driver da placa. Usuário final não instala SDK.</li>
+</ul>
+
+<p>No seu build, o CMake roda o whisper.cpp com <code>GGML_VULKAN=ON</code> (build.rs:220). O sub-build do ggml-vulkan compila ~200 kernels GLSL em SPIR-V na hora do build.</p>
+
+<h2>Por que o WhisperSpeech usa Vulkan por padrão</h2>
+
+<p>O ggml — a biblioteca de ML embutida no whisper.cpp — executa os mesmos tensores em vários <em>backends</em>: CPU, CUDA (só NVIDIA), Metal (só Apple), ROCm (só AMD), Vulkan. O README do whisper.cpp define o Vulkan assim:<sup><a href="https://github.com/ggml-org/whisper.cpp">5</a></sup></p>
+
+<blockquote>"Cross-vendor solution which allows you to accelerate workload on your GPU."</blockquote>
+
+<p>Traduzindo: Vulkan é o único backend GPU que cobre <strong>AMD + Intel + NVIDIA com o mesmo binário</strong>. Por isso o seu <code>Cargo.toml</code> tem <code>default = ["vulkan"]</code> com o CUDA como opt-in exclusivo para NVIDIA.<sup><a href="../reference/glossario-vulkan.html">6</a></sup></p>
+
+<h2>Exercício: siga o rastro no seu próprio build</h2>
+
+<p>Agora você vai ver cada peça da teoria no seu disco. Abra o PowerShell e:</p>
+
+<pre><code># 1. Os kernels GLSL compilados (fonte)
+ls "C:\Users\leona\wt\debug\build\whisper-rs-sys-2fb64a05aa5c82c7\out\build\ggml\src\ggml-vulkan\*.comp.cpp"
+
+# 2. O mesmo kernel, já em SPIR-V (resultado do glslc)
+ls "C:\Users\leona\wt\debug\build\whisper-rs-sys-2fb64a05aa5c82c7\out\build\ggml\src\ggml-vulkan\vulkan-shaders.spv\abs_f32.spv"
+
+# 3. A biblioteca do backend Vulkan (o código que chama a API)
+ls "C:\Users\leona\wt\debug\build\whisper-rs-sys-2fb64a05aa5c82c7\out\build\ggml\src\ggml-vulkan\Release\ggml-vulkan.lib"
+
+# 4. Seu driver responde ao Vulkan?
+C:\VulkanSDK\1.4.350.0\Bin\vulkaninfo.exe</code></pre>
+
+<p class="sidenote"><strong>Você acertou se:</strong> (1) viu arquivos como <code>abs_f32.comp.cpp</code> (um por operação de tensor); (2) o <code>.spv</code> correspondente existe — é o binário que o glslc gerou no build; (3) <code>ggml-vulkan.lib</code> existe — ele é linkado no seu <code>whisper-speech.exe</code>; (4) o vulkaninfo listou sua GPU com "Vulkan Instance Version" — seu driver tem o loader + ICD instalados, então o app roda sem SDK.</p>
+
+<h2>Quiz</h2>
+
+<div class="quiz">
+  <div class="quiz-q" data-answer="A">
+    <p class="stem">Quem traduz as chamadas Vulkan em trabalho na GPU?</p>
+    <button class="quiz-opt">Driver do fabricante da placa</button>
+    <button class="quiz-opt">Loader do sistema do Vulkan</button>
+    <button class="quiz-opt">Layer de validação do SDK</button>
+    <p class="quiz-feedback"></p>
+  </div>
+  <div class="quiz-q" data-answer="B">
+    <p class="stem">Por que o WhisperSpeech usa o backend Vulkan?</p>
+    <button class="quiz-opt">Cobre placas de todas marcas</button>
+    <button class="quiz-opt">Serve para todas as marcas</button>
+    <button class="quiz-opt">Usa somente uma única marca</button>
+    <p class="quiz-feedback"></p>
+  </div>
+  <div class="quiz-q" data-answer="A">
+    <p class="stem">Por que o build exige o SDK, mas o app pronto não?</p>
+    <button class="quiz-opt">SDK compila shaders e fornece libs</button>
+    <button class="quiz-opt">Driver fornece o runtime no sistema</button>
+    <button class="quiz-opt">App carrega driver direto da placa</button>
+    <p class="quiz-feedback"></p>
+  </div>
+</div>
+
+<h2>Leitura recomendada</h2>
+
+<p>Leia a <a href="https://vulkan-tutorial.com/Introduction">introdução do Vulkan Tutorial</a> (5 min) — é a fonte canônica sobre a filosofia da API e o contexto histórico (por que o OpenGL foi considerado lento demais). Não precisa programar nada ainda: só o capítulo de introdução consolida esta lição.</p>
+
+<hr>
+
+<p class="sidenote">Ficou alguma parte confusa? Pergunte ao agente — ele é seu professor e pode aprofundar qualquer pedaço desta lição (ex.: por que o CUDA é mais rápido que o Vulkan em GPUs NVIDIA, ou o que exatamente acontece quando o ggml escolhe o backend).</p>
+
+</body>
+</html>

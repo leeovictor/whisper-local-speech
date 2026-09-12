@@ -126,9 +126,7 @@ impl RecordingSession {
                                 .map(|frame| frame.iter().sum::<f32>() / ch as f32)
                                 .collect()
                         };
-                        s.lock()
-                            .expect("samples mutex envenenado")
-                            .extend(mono);
+                        s.lock().expect("samples mutex envenenado").extend(mono);
                     },
                     move |err| {
                         *e.lock().expect("err mutex envenenado") = Some(err.to_string());
@@ -168,9 +166,7 @@ impl RecordingSession {
     pub fn stop(mut self) -> Result<CapturedAudio, AudioError> {
         self.stop_flag.store(true, Ordering::Release);
         let handle = self.worker.take().unwrap();
-        let src_rate = handle
-            .join()
-            .map_err(|_| AudioError::WorkerPanic)??;
+        let src_rate = handle.join().map_err(|_| AudioError::WorkerPanic)??;
         check_err(&self.stream_err)?;
         let raw = self
             .samples
@@ -205,11 +201,7 @@ pub fn record_for(duration: Duration) -> Result<CapturedAudio, AudioError> {
 }
 
 fn check_err(stream_err: &Arc<Mutex<Option<String>>>) -> Result<(), AudioError> {
-    if let Some(msg) = stream_err
-        .lock()
-        .expect("err mutex envenenado")
-        .take()
-    {
+    if let Some(msg) = stream_err.lock().expect("err mutex envenenado").take() {
         return Err(AudioError::Stream(msg));
     }
     Ok(())

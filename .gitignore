@@ -26,3 +26,4 @@ dist-ssr
 # Models
 *.bin
 models/*.bin
+.agents

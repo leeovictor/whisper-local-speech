@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossário Vulkan</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<h1>Glossário Vulkan</h1>
+<p class="meta">Linguagem canônica do workspace. Termos em inglês quando não há tradução canônica — as definições usam os termos do próprio glossário. <a href="../lessons/0001-o-que-e-vulkan.html">← Voltar à lição 1</a></p>
+
+<h2>Arquitetura</h2>
+
+<p><strong>Vulkan</strong>: API de gráficos e compute de baixo overhead, mantida pelo grupo Khronos, que dá ao programa controle explícito sobre a GPU — cross-platform e cross-vendor (Windows, Linux, Android; macOS via MoltenVK).
+<em>Evite: "biblioteca de gráficos", "engine".</em></p>
+
+<p><strong>Khronos Group</strong>: consórcio de padrões abertos que mantém a especificação do Vulkan (e SPIR-V, GLSL, OpenGL). <em>Evite: "Khronos company".</em></p>
+
+<p><strong>Loader</strong>: biblioteca fina (no Windows, <code>vulkan-1.dll</code>) que o programa chama diretamente e que despacha as chamadas para o <em>driver</em> correto. É a única ponte entre o app e a GPU.
+<em>Evite: "biblioteca do Vulkan", "runtime Vulkan".</em></p>
+
+<p><strong>ICD (Installable Client Driver)</strong>: a implementação do Vulkan feita pelo fabricante da GPU (AMD, Intel, NVIDIA) — quem realmente traduz a API em trabalho no hardware. <em>Evite: "driver gráfico" (que inclui também DirectX/OpenGL).</em></p>
+
+<p><strong>Vulkan SDK</strong>: kit de desenvolvimento da LunarG (headers, <code>glslc</code>, <em>validation layers</em>, <code>vulkaninfo</code>, a <em>loader</em> estática). Necessário para <strong>buildar</strong> código Vulkan — não para rodar apps já compilados. <em>Evite: "instalar o Vulkan" (o runtime vem com o driver da GPU).</em></p>
+
+<p><strong>Validation layers</strong>: camadas opcionais do SDK que interceptam chamadas da API em desenvolvimento e reportam erros de uso. Encontram bugs que um driver em produção aceitaria silenciosamente. <em>Evite: "debugger do Vulkan".</em></p>
+
+<h2>GPU e pipeline</h2>
+
+<p><strong>GPU</strong>: processador de <em>throughput</em> — milhares de núcleos pequenos executando o mesmo trabalho em paralelo sobre dados diferentes. Oposto do <em>CPU</em>, que é processador de <em>latency</em> (poucos núcleos rápidos, controle fino).
+<em>Evite: "GPU igual CPU com mais núcleos".</em></p>
+
+<p><strong>Shader</strong>: pequeno programa que roda na GPU, escrito em GLSL (ou HLSL), compilado para <strong>SPIR-V</strong>.
+<em>Evite: "script de efeito".</em></p>
+
+<p><strong>SPIR-V</strong>: formato binário intermediário de shaders — o "bytecode" da GPU. <code>glslc</code> compila GLSL → SPIR-V. <em>Evite: "shader compilado" (é um formato portátil, não código de máquina final).</em></p>
+
+<p><strong>Compute shader</strong>: tipo de shader que não desenha nada — processa dados genéricos (é o que o ggml usa para multiplicação de matrizes). <em>Evite: "shader de cálculo" quando o contexto é Vulkan.</em></p>
+
+<h2>ggml / whisper.cpp</h2>
+
+<p><strong>ggml</strong>: biblioteca de machine learning em C/C++ que implementa os kernels de inferência. Tem múltiplos <strong>backends</strong> para executar os mesmos tensores em hardware diferente. <em>Evite: "biblioteca de modelos".</em></p>
+
+<p><strong>Backend</strong>: em ggml, a estratégia de execução de tensores: CPU (<code>ggml-cpu</code>), Vulkan (<code>ggml-vulkan</code>), CUDA (<code>ggml-cuda</code>), Metal (<code>ggml-metal</code>), ROCm etc.
+<em>Evite: "engine de GPU".</em></p>
+
+<p><strong>Tensor</strong>: array multidimensional de números (os pesos e ativações do modelo). É a unidade de trabalho que o ggml move entre <em>backends</em>. <em>Evite: "matriz" (tensor generaliza matriz para N dimensões).</em></p>
+
+<h2>Termos resolvidos neste workspace</h2>
+<p class="sidenote">"GPU backend" e "aceleração" sempre significam execução de inferência na GPU via um backend do ggml. "Vulkan" sempre se refere à API (não ao SDK, não à implementação).</p>
+
+</body>
+</html>

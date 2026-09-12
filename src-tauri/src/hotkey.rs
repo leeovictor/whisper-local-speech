@@ -98,14 +98,11 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
 
             tauri::async_runtime::spawn_blocking(move || {
                 let result: Result<String, String> = (|| {
-                    let session =
-                        recording_arc
-                            .lock()
-                            .expect("recording mutex envenenado")
-                            .take()
-                            .ok_or_else(|| {
-                                "sessão de gravação não encontrada".to_string()
-                            })?;
+                    let session = recording_arc
+                        .lock()
+                        .expect("recording mutex envenenado")
+                        .take()
+                        .ok_or_else(|| "sessão de gravação não encontrada".to_string())?;
 
                     let target = target_arc
                         .lock()
@@ -113,12 +110,16 @@ pub fn on_hotkey_pressed(app: &AppHandle) {
                         .take()
                         .ok_or_else(|| "janela alvo não encontrada".to_string())?;
 
-                    let audio = session
-                        .stop()
-                        .map_err(|e| format!("áudio: {}", e))?;
+                    let audio = session.stop().map_err(|e| format!("áudio: {}", e))?;
 
                     let result = whisper
-                        .transcribe(&audio.samples, WhisperOpts::default())
+                        .transcribe(
+                            &audio.samples,
+                            WhisperOpts {
+                                initial_prompt: crate::whisper::initial_prompt_from_env(),
+                                ..WhisperOpts::default()
+                            },
+                        )
                         .map_err(|e| format!("whisper: {}", e))?;
 
                     injection::inject(
@@ -157,10 +158,7 @@ pub fn cancel_recording(app: &AppHandle) {
         }
     }
     {
-        let mut recording = state
-            .recording
-            .lock()
-            .expect("recording mutex envenenado");
+        let mut recording = state.recording.lock().expect("recording mutex envenenado");
         if let Some(session) = recording.take() {
             session.cancel();
         }
